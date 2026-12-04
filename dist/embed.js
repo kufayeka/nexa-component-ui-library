@@ -366,6 +366,12 @@ export const iframe = defineUI({
             if (url !== this.shownUrl) { this.shownUrl = url; this.loaded = false; this.armTimeout(); }
             const sandbox = p.sandbox ? SANDBOX.filter(([n]) => p[key("sb", n.replace(/^allow-/, ""))]).map(([n]) => n).join(" ") : null;
             const allow = ALLOW.filter(([n]) => p[key("al", n)]).map(([n]) => n).concat(String(p.allowExtra || "").split(";").map((s) => s.trim()).filter(Boolean)).join("; ");
+            // The browser reads sandbox, allow, referrer policy, csp and credentialless only when the frame navigates. Lit changes
+            // the attributes on the iframe that is already there, so without a new navigation a change in the inspector would show
+            // only after a reload of the whole editor. When one of them changes on a frame that is already shown, it loads again.
+            const policy = JSON.stringify([sandbox, allow, p.referrerpolicy || "", p.csp || "", !!p.credentialless, !!p.alFullscreen]);
+            if (this.shownPolicy !== undefined && policy !== this.shownPolicy) this.updateComplete.then(() => this.reload());
+            this.shownPolicy = policy;
             return html`<div class="wrap" part="frame">
                 <iframe loading="${p.loading === "eager" ? "eager" : "lazy"}" fetchpriority="${p.fetchpriority || "auto"}"
                     title="${p.title || "Embedded page"}" name="${p.name || nothing}"

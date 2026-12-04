@@ -5,6 +5,7 @@ import "./form.js";
 import "./form-box.js";
 import "./display.js";
 import "./containers.js";
+import "./disclosure.js";
 import "./embed.js";
 import "./datetime.js";
 import "./pagination.js";

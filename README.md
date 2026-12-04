@@ -5,7 +5,7 @@ A themed component library for **Nexa Dashboard**: 43 form, display, feedback, n
 - **Form**: Button, Input, Textarea, Number Input, Password Input, Date Time, Date Range, Checkbox, Switch, Radio Group, Segmented Control, Select, Combobox, Slider, Tags Input, Pin Input, Rating, and **Form**: a container that makes them one form (rules, errors, On Submit).
 - **Display & feedback**: Text, Heading, Badge, Tag, Card, Avatar, Stat, Alert, Progress (a bar or a circle), Spinner, Skeleton, Separator, Empty State, Timeline, Fieldset.
 
-- **Layout & Navigation**: Tabs — each tab has a panel you drop components into (the SDK's *slots*); Pagination — IBM Carbon-inspired pagination bar.
+- **Layout & Navigation**: Tabs — each tab has a panel you drop components into (the SDK's *slots*); Accordion, Collapsible and Steps — sections that open and close (their height can follow their content); Pagination — IBM Carbon-inspired pagination bar.
 - **Embed**: Iframe — another web page (Grafana, a camera, a report), with Logic both ways.
 - **Charts**: Line Chart (time series, an axis per series or axes the series share, thresholds, 1 M+ points), State Timeline (machine states, statistics), Bar Chart (grouped / dempet, stacked, 100% stacked, and Pareto 80/20 analysis), Pie / Donut Chart (categorical proportions, center KPI, auto "Others" grouping), Radial & Linear Gauge (dial / linear meter, needle pointer, bounds, threshold zones, target marker), Area & Stacked Area Chart (cumulative volume/flow, 100% stacked, time ruler), Sparkline (compact KPI trend indicator for cards and tables), and Chart (the Cartesian chart: columns / bars / lines / areas / points, stacked or side by side, rows split by a field), and Histogram (statistical distribution and frequency analysis, Freedman-Diaconis binning, normal Gaussian curve overlay, and Six Sigma Cp/Cpk tolerance limits). All are driven item by item from Logic, export CSV / Excel / PNG, and print as they look.
 
@@ -90,6 +90,35 @@ The usual wiring: **On Submit** → API Call (or a Function) → Update Form **D
 - Variants: Line (Carbon), Contained (Carbon), Pills. Tabs on the top or on the left; *Fill the width* makes all tabs the same width.
 - **Too many tabs for the width** (the height, with the tabs on the left): they scroll by themselves (Style › *Scroll the tabs when they do not fit*, on by default). A button appears at the end that has more tabs behind it, the mouse wheel over the list moves it sideways (at an end, or with nothing to scroll, the page scrolls as usual), and the tab you choose (a click, the keys, Logic *Show a tab*) is always brought into view. With *Fill the width* a tab stays at least 96 px and the rest scroll, instead of many crushed tabs. Off: the tabs are as before.
 - A tab's value names its panel. If you rename a value, that tab gets a new, empty panel. The old panel is kept but hidden until the value comes back.
+
+### Accordion, Collapsible and Steps (`nexa-ui-accordion`, `nexa-ui-collapsible`, `nexa-ui-steps`)
+
+Three components that show and hide parts of their content. Each part is a **slot**, a frame of the page: open it on the canvas (click its
+header or its step) and drop components into it, as in a Tabs panel.
+
+**Their height can follow their content.** In a Row, Column or Grid, set their Layout › *Height* to **Hug**: opening a section makes the
+component taller and pushes what is below it down; closing it gives the room back. Set to *Fixed*, or in a free layout, the component
+keeps its box: the open content shares it and scrolls.
+
+**Accordion** — sections under one another.
+- Content › *Sections*: value, label, disabled. A section's value names its content (renaming it gives the section a new, empty one; the
+  old one is kept until the value comes back). *Several open at once*: off, opening a section closes the one that was open.
+  *Open at first*: a section's value (several, with commas).
+- **Value** (input / output, two-way with a binding): the open section's value; with *Several open at once*, the list of them.
+  **On Change** fires when the user opens or closes a section.
+- Logic actions: **Open a section**, **Close a section**, **Open or close a section** (each `value`), **Close every section**.
+- Keyboard: Enter / Space on a header opens or closes it; ↑ ↓ Home End move between headers.
+- Style: the arrow on the right or on the left; size, colour palette.
+
+**Collapsible** — one section with a header (Content › *Header*).
+- **Value**: `true` open, `false` closed (*Open at first*). **On Change** when the user opens or closes it.
+- Logic actions: **Open**, **Close**, **Open or close**. On the canvas it is open, so its content can be filled.
+
+**Steps** — numbered steps of a wizard; the current step's content shows under them (or beside them: Style › *Steps on the left*).
+- Content › *Steps*: value, label, description, disabled. The steps before the current one show a check.
+- **Value**: the current step's value (*Current at first*). **On Change** when the user goes to a step.
+- *A click on a step*: goes back to it (a step already done; the default) / goes to it / does nothing (Logic only).
+- Logic actions: **Next step**, **Previous step**, **Go to a step** (`value`): wire a Next button's On Click to an Update node with *Next step*.
 
 ### Date Time (`nexa-ui-datetime`)
 
@@ -821,6 +850,8 @@ node test/tags-e2e.test.js     # tags end to end (~1 min): a real Node-RED, MQTT
 node test/docs-form.test.js    # the Form manual is complete: contents, pictures, example project, every property named
 node scripts/make-form-cookbook.js   # makes the pictures and docs/examples/form-cookbook.nexa.json again, from real screens (a few minutes)
 node test/form-e2e.test.js     # the Form end to end (~30 s): a real Node-RED, the form wired with Logic (submit, server errors)
+node test/disclosure-e2e.test.js   # Accordion / Collapsible / Steps end to end (~30 s): Hug in a Column pushes what is below, Fixed keeps its box
+node test/mqtt-e2e.test.js     # plain MQTT topics end to end (~30 s): a real Node-RED and broker
 ```
 
 `test:chart` checks the Line Chart and the State Timeline on a real page:

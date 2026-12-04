@@ -288,6 +288,19 @@ withHarness({
         assert.deepStrictEqual((await item('cd')).events, [['primary', {}], ['action', { action: 'primary' }]]);
     });
 
+    await ok('Card and Avatar: a picture named as an asset whose list arrives LATER is shown then (no visit to the Assets tab)', async () => {
+        // the Studio opens a screen first and reads the assets a moment later: the picture must appear by itself
+        await mount('cdl', 'card', { image: '{asset:late-photo}' }, { width: 300, height: 220 });
+        await mount('avl', 'avatar', { name: 'Ada Lovelace', src: '{asset:late-photo}' }, { width: 48, height: 48 });
+        assert.deepStrictEqual([await js(`!!${q('cdl', 'img')}`), await js(`!!${q('avl', 'img')}`)], [false, false], 'no list yet: no picture');
+        // a picture that really loads (the Avatar falls back to its initials when its picture fails, as it should)
+        const PHOTO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>');
+        await js(`window.NexaSDK.setAssets([{ name: "late-photo", file: "late-photo.svg", url: ${JSON.stringify(PHOTO)} }])`); await settle();
+        await js('new Promise(function (r) { setTimeout(r, 100); })');
+        assert.deepStrictEqual([await js(`${q('cdl', 'img')} && ${q('cdl', 'img')}.getAttribute("src")`), await js(`${q('avl', 'img')} && ${q('avl', 'img')}.getAttribute("src")`)],
+            [PHOTO, PHOTO], 'the list came: both draw the picture');
+    });
+
     await ok('Tabs: a panel per tab (a <slot> each: what is put in it shows with its tab); click / arrows choose, written two-way; its actions', async () => {
         await mount('tb', 'tabs', { inputValue: TAG }, { width: 420, height: 240 });
         await js(`NexaTest.setTag("tb", "trends")`); await settle();
@@ -333,9 +346,14 @@ withHarness({
         assert.deepStrictEqual(await events('message'), [{ data: { hello: '?line=2' }, origin }]);
         const attrs = await js(`(function () { var f = ${q('ifr', 'iframe')}; return [f.getAttribute("loading"), f.getAttribute("allow"), f.hasAttribute("sandbox"), f.getAttribute("referrerpolicy"), !!${q('ifr', '.veil')}]; })()`);
         assert.deepStrictEqual(attrs, ['eager', 'fullscreen', false, 'strict-origin-when-cross-origin', false], 'loaded: no Loading veil');
+        const loadsBefore = (await events('load')).length;
         await js('NexaTest.setProps("ifr", { sandbox: true, sbForms: true })'); await settle();
         assert.strictEqual(await js(`${q('ifr', 'iframe')}.getAttribute("sandbox")`), 'allow-scripts allow-same-origin allow-forms');
+        // the browser applies a sandbox only on a navigation: a change in the inspector loads the page again (no F5 of the editor)
+        await until(async () => (await events('load')).length > loadsBefore);
+        assert.strictEqual((await events('load')).length, loadsBefore + 1, 'a new sandbox loads the page again, once');
         await js('NexaTest.setProps("ifr", { sandbox: false })'); await settle();
+        await until(async () => (await events('load')).length > loadsBefore + 1);
         // Send a message: the page echoes it
         await js('NexaTest.wc("ifr").postMessage({ data: { ping: 1 } })');
         await until(async () => (await events('message')).some((m) => m.data && m.data.echo));
@@ -2600,6 +2618,28 @@ withHarness({
         assert.ok(/radii\.md/.test(r.radius || ''), 'the radius is a token chip: ' + r.radius);
         assert.strictEqual(r.tokenBtn, true);
         assert.deepStrictEqual(r.tabs, ['Data', 'Content', 'Style', 'Behaviour', 'Form', 'Custom CSS']);
+    });
+
+    await ok('the canvas follows an inspector change at once: Accordion / Collapsible "Open at first", Password "Preview value"', async () => {
+        // these were read once (or lost to another setting) on the canvas, so a change showed only after a reload of the editor
+        const R = (n) => `NexaTest.wc(${JSON.stringify(n)}).renderRoot`;
+        await mount('ed-acc', 'accordion', {}, { width: 400, height: 300, design: true });
+        const openAcc = () => js(`Array.prototype.map.call(${R('ed-acc')}.querySelectorAll(".item.open"), function (e) { return e.dataset.value || e.getAttribute("data-value") || "open"; }).length`);
+        const before = await openAcc();
+        await js('NexaTest.setProps("ed-acc", { defaultValue: "" })'); await settle();
+        assert.strictEqual(await openAcc(), 0, 'Accordion: Open at first emptied -> none open (was ' + before + ')');
+        await mount('ed-col', 'collapsible', {}, { width: 400, height: 200, design: true });
+        const isOpen = () => js(`!!${R('ed-col')}.querySelector(".item.open")`);
+        assert.strictEqual(await isOpen(), true, 'Collapsible: open on the canvas at first, so its content can be filled');
+        await js('NexaTest.setProps("ed-col", { defaultValue: true })'); await settle();
+        await js('NexaTest.setProps("ed-col", { defaultValue: false })'); await settle();
+        assert.strictEqual(await isOpen(), false, 'Collapsible: Open at first set off -> closed at once');
+        await js('NexaTest.setProps("ed-col", { defaultValue: true })'); await settle();
+        assert.strictEqual(await isOpen(), true, 'and on -> open');
+        await mount('ed-pw', 'password-input', { label: 'PIN' }, { width: 300, height: 64, design: true });
+        await js('NexaTest.setProps("ed-pw", { previewValue: "1234" })'); await settle();
+        const shown = await js(`(function () { var i = ${R('ed-pw')}.querySelector("input"); return i ? i.value : ${R('ed-pw')}.textContent; })()`);
+        assert.ok(/1234/.test(shown), 'Password: the preview value shows on the canvas (it is on "Empty again after it is written" by default): ' + shown);
     });
 
     await ok('no JavaScript errors or warnings while drawing them', async () => {

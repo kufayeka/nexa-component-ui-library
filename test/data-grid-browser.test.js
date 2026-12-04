@@ -135,7 +135,11 @@ withHarness({
         assert.strictEqual(await js(q('ty', '[data-r="0"][data-c="4"] .bar > i') + '.style.width'), '40%', 'a bar');
         assert.strictEqual(await js(q('ty', '[data-r="0"][data-c="5"] a') + '.rel'), 'noopener noreferrer', 'a link');
         assert.strictEqual(await text('ty', 0, 6), 'Start', 'a button');
-        assert.strictEqual(await js(`getComputedStyle(${cell('ty', 0, 1)}).justifyContent`), 'flex-end', 'a number is on the right');
+        // on the right as it is SEEN: the text ends at the cell's right edge (its padding in). The computed justify-content was compared
+        // before, and Chrome writes "flex-end" as "flow-end" in newer versions while the number is on the right all the same.
+        const rightGap = await js(`(function () { var el = ${cell('ty', 0, 1)}; var range = document.createRange(); range.selectNodeContents(el);
+            var t = range.getBoundingClientRect(), c = el.getBoundingClientRect(); return Math.round(c.right - t.right); })()`);
+        assert.ok(rightGap >= 0 && rightGap <= 12, 'a number is on the right: its text ends ' + rightGap + ' px from the right edge');
     });
 
     await ok('styles by range: bold, italic, underline, size, font, colours, fill, alignment, wrap; the later rule wins per field', async () => {
@@ -146,7 +150,7 @@ withHarness({
                 { range: 'B2', bold: false, color: '#0000ff' }
             ]
         });
-        const s = (r, c) => js(`(function () { var e = ${cell('st', r, c)}; var s = getComputedStyle(e); return { w: s.fontWeight, i: s.fontStyle, u: s.textDecorationLine, size: s.fontSize, color: s.color, bg: s.backgroundColor, jc: s.justifyContent, ai: s.alignItems, ws: s.whiteSpace }; })()`);
+        const s = (r, c) => js(`(function () { var e = ${cell('st', r, c)}; var s = getComputedStyle(e); return { w: s.fontWeight, i: s.fontStyle, u: s.textDecorationLine, size: s.fontSize, color: s.color, bg: s.backgroundColor, jc: s.justifyContent.replace('flow-', 'flex-'), ai: s.alignItems.replace('flow-', 'flex-'), ws: s.whiteSpace }; })()`);
         const a = await s(0, 0), b = await s(1, 1);
         assert.deepStrictEqual([a.w, a.i, a.u, a.size, a.color, a.bg, a.jc, a.ai, a.ws], ['700', 'italic', 'underline', '20px', 'rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'center', 'safe flex-end', 'normal']);
         assert.strictEqual(b.w, '400', 'the later rule: not bold');
@@ -872,7 +876,7 @@ withHarness({
     });
 
     await ok('populate with its own look: the rule gives the cells it fills a type and a style; a cell object in the message overrides them (in a list, a block, a field of a table row); wrapped text grows the row', async () => {
-        const css = (n, r, c) => js(`(function () { var s = getComputedStyle(${cell(n, r, c)}); return { w: s.fontWeight, bg: s.backgroundColor, color: s.color, jc: s.justifyContent }; })()`);
+        const css = (n, r, c) => js(`(function () { var s = getComputedStyle(${cell(n, r, c)}); return { w: s.fontWeight, bg: s.backgroundColor, color: s.color, jc: s.justifyContent.replace('flow-', 'flex-') }; })()`);
         await mount('po', {
             rows: 40,
             populate: [

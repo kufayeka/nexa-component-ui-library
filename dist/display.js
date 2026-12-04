@@ -2,7 +2,12 @@
 // Progress, Spinner, Skeleton, Separator, Empty State, Timeline, Fieldset.
 // Their colours and sizes are theme tokens by default ({token:colors.fg}, {token:fontSizes.2xl}…):
 // they follow the app's theme and the colour mode, and each one can be bound instead.
-import { html, css, nothing, svg, assetUrl, theme } from "../../nexa-sdk/nexa-component-sdk.js";
+import { html, css, nothing, svg, assetUrl, onAssetsChange, theme } from "../../nexa-sdk/nexa-component-sdk.js";
+
+// A picture named as an asset ({asset:name}) is found in the SDK's list of assets, which the editor may fill a moment AFTER this
+// component drew (a screen opens before its assets are read). The component draws again whenever that list changes, so the picture
+// appears by itself instead of only after a visit to the Assets tab.
+const redrawOnAssetChanges = (element) => element.onDestroy(onAssetsChange(() => element.requestUpdate()));
 import {
     CATEGORY_DISPLAY, PREFIX, BASE_CSS, UIElement, CSS_GROUP, part, PALETTES,
     sizeProp, paletteProp, variantProp, radiusProp, iconProp, icon, num, defineUI } from "./core.js";
@@ -177,6 +182,7 @@ export const card = defineUI({
     parts: { card: part("The card", "card"), title: part("Title", "title"), description: part("Description", "description"), body: part("Body", "body"), footer: part("Footer", "footer") },
     view: class extends UIElement {
         static styles = [BASE_CSS, CARD_CSS];
+        mounted() { redrawOnAssetChanges(this); }
         act(which) { this.fire(which); this.fire("action", { action: which }); }
         render() {
             const p = this.p, src = p.image ? assetUrl(p.image) : "";
@@ -239,6 +245,7 @@ export const avatar = defineUI({
     parts: { avatar: part("The avatar", "avatar") },
     view: class extends UIElement {
         static styles = [BASE_CSS, AVATAR_CSS];
+        mounted() { redrawOnAssetChanges(this); }
         failed = "";
         updated(c) {
             // "auto": the palette from the name
