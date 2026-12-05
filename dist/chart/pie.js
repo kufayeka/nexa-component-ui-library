@@ -8,7 +8,7 @@
 // DATA: SLICES, the items of the shared value model (readout.js: a Logic target each, a live tag, the figure over a
 // window, stale), and/or ROWS from a query ([{ reason, minutes }]) mapped to a name and a value, split into several pies
 // side by side by a field (small multiples). A listed slice styles the row of the same name (its colour, its status).
-import { html, css, formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
+import { html, css, formatValue, matchNamed, namedValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, part, defineUI } from "../core.js";
 import { chartCommon } from "./core.js";
 import { exportProps } from "./props.js";
@@ -98,7 +98,17 @@ export const pie = defineUI({
         sliceClick: { label: "On Slice Click", payload: { name: "string", value: "number", percent: "number", group: "string", id: "string" }, help: "A click on any slice (a listed one also fires its own On Click): drill down to that reason, that area." },
         sliceToggle: { label: "On Slice Toggle", payload: { name: "string", visible: "boolean" }, help: "The viewer hid / showed a slice in the legend." }
     },
+    // Its Logic: ONE data node ("Pie data", the setData action below), its settings (the inspector, without the rows: they are data) and
+    // its events. A person sends what their flow has; the chart works out where it goes.
+    logic: {
+        data: { action: "setData", label: "Pie data", pickItem: true, example: { "Shift 1": 42, "Shift 2": 17, "Shift 3": 60 },
+            help: "Slice names with their values { \"Shift 1\": 42, \"Shift 2\": 17 }, a list of rows [{ name, value }], or one number (its slice: under Advanced)." },
+        dataProps: ["rows"]
+    },
+
     actions: {
+        setData: { label: "Set data", help: "What the Pie data node sends: { data, item, newNames, missing }. data = slice names with values, a list of rows, or one number (into `item`).",
+            example: "{ \"data\": { \"Shift 1\": 42, \"Shift 2\": 17 } }" },
         setRows: { label: "Set rows", help: "Replaces the rows: [{ name, value }] (the Data fields map them).", example: "[{ \"name\": \"Jam\", \"value\": 42 }, { \"name\": \"Setup\", \"value\": 18 }]" },
         clearAll: { label: "Clear every slice" },
         exportData: { label: "Export (download)", params: { format: "string" }, example: "{ \"format\": \"xlsx\" }  (csv | xlsx | png)" }
@@ -129,10 +139,56 @@ export const pie = defineUI({
         get clickEvent() { return "click"; }
 
         setRows(params) { const r = Array.isArray(params) ? params : params && Array.isArray(params.rows) ? params.rows : null; if (r) { this._rowsData = r; this.scheduleDraw(); this.requestUpdate(); } }
-        clearAll() { super.clearAll(); this._rowsData = []; this.scheduleDraw(); this.requestUpdate(); }
+        clearAll() { super.clearAll(); this._rowsData = []; if (this._extra) this._extra.clear(); this.scheduleDraw(); this.requestUpdate(); }
+
+        /**
+         * The Pie data node's message (logic.data). `data` is whatever the flow has:
+         *   - slice names (or ids) with their values { "Shift 1": 42, "shift_2": "17", "Shift 3": { value: 60, time } }: each goes to its slice;
+         *     a name with no slice becomes a slice of its own when newNames is "add" (a row of that name: the palette gives it a colour);
+         *   - a list of rows [{ name, value }]: as Set rows;
+         *   - one number: into the slice `item` (its id or name), else nothing.
+         * missing (slices the message does not name): "keep" their last value, "zero", or "remove" them from the pie.
+         * -> { applied: [names], skipped: [{ key, why }] }, and one console warning per kind of problem (never one per message).
+         */
+        setData(params) {
+            const o = params && typeof params === "object" && "data" in params ? params : { data: params };
+            const data = o.data, out = { applied: [], skipped: [] };
+            if (Array.isArray(data)) { this.setRows(data); out.applied.push("rows"); return out; }
+            if (data === null || data === undefined) { out.skipped.push({ key: "", why: "no data in the message" }); this._warnOnce("empty", "Pie data: the message has no data at the path the node reads."); return out; }
+            const now = Date.now();
+            const put = (t, value, time) => { if (this._add(t, this._state(t), [time !== undefined ? { x: time, y: value } : { x: now, y: value }])) out.applied.push(t.name || t.id); };
+            if (typeof data !== "object") {
+                const v = namedValue(data), t = o.item ? this.findItem(o.item) : null;
+                if (!v) out.skipped.push({ key: "", why: "not a number: " + JSON.stringify(data) });
+                else if (!t) out.skipped.push({ key: String(o.item || ""), why: o.item ? "no slice " + o.item : "one number, but no slice chosen for it" });
+                else put(t, v.value, v.time);
+            } else {
+                const m = matchNamed(this.itemList(), data);
+                m.matched.forEach((x) => put(x.item, x.value, x.time));
+                m.bad.forEach((key) => out.skipped.push({ key, why: "not a number: " + JSON.stringify(data[key]) }));
+                const extra = this._extra || (this._extra = new Map());
+                m.unknown.forEach((x) => {
+                    if (o.newNames === "skip") { out.skipped.push({ key: x.key, why: "no slice of that name" }); return; }
+                    extra.set(x.key, x.value); out.applied.push(x.key);
+                });
+                const named = new Set(m.unknown.map((x) => x.key));
+                if (o.missing === "zero") {
+                    m.missing.forEach((t) => put(t, 0));
+                    for (const k of extra.keys()) if (!named.has(k)) extra.set(k, 0);
+                } else if (o.missing === "remove") {
+                    m.missing.forEach((t) => this._state(t).buf.clear());
+                    for (const k of Array.from(extra.keys())) if (!named.has(k)) extra.delete(k);
+                }
+            }
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.why.split(":")[0]).join("|"), "Pie data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            this.scheduleDraw(); this.requestUpdate();
+            return out;
+        }
+
+        _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-pie] " + text); }
 
         _rows() { const r = this._rowsData || this.p.rows; return Array.isArray(r) ? r : []; }
-        _hasData() { return super._hasData() || this._rows().length > 0; }
+        _hasData() { return super._hasData() || this._rows().length > 0 || !!(this._extra && this._extra.size); }
 
         // the item a name styles (by Id or name)
         _itemFor(name) { return this.itemList().find((t) => t.id === name || t.name === name) || null; }
@@ -158,7 +214,11 @@ export const pie = defineUI({
                     return { key: name, name: t && t.name ? t.name : name, value: how === "avg" ? e.sum / e.n : how === "max" ? e.max : how === "last" ? e.last : how === "count" ? e.n : e.sum, t };
                 }) }));
             }
-            const slices = this.itemList().filter((t) => t.visible !== false).map((t) => ({ key: t._key, name: t.name || t.id, value: this._figure(t, this._state(t)).v, t }));
+            const list = this.itemList();
+            const slices = list.filter((t) => t.visible !== false).map((t) => ({ key: t._key, name: t.name || t.id, value: this._figure(t, this._state(t)).v, t }));
+            // names a Pie data message brought that no slice has (newNames "add"): slices of their own, coloured after the listed ones
+            let n = list.length;
+            if (this._extra) for (const [name, value] of this._extra) slices.push({ key: "+" + name, name, value, t: null, colorIndex: n++ });
             return [{ group: "", slices }];
         }
 
@@ -168,7 +228,7 @@ export const pie = defineUI({
             const t = s.t;
             if (t && this._tok(t.color)) return this._tok(t.color);
             if (t && t.status) return this.statusColor(t.status);
-            return this.seriesColor(t ? t._i : i);
+            return this.seriesColor(t ? t._i : s.colorIndex !== undefined ? s.colorIndex : i);
         }
 
         // what a pie shows: positive values, sorted, the top N and below a % folded into Others (last); hidden ones out

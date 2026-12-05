@@ -417,6 +417,17 @@ Parts of a whole: downtime by reason, energy by area, output by product. **The r
 
 **Data:** **slices**, the items of the shared value model (a Logic target each: Set value, a live tag, the figure over a window, stale; its colour, or a **status** colour: Running green, Stopped red), and/or **rows** from a query (`[{ reason, minutes }]`: the name and value fields, rows of one name added up / averaged / …); **a pie per (field)**: several pies side by side (the downtime of each machine). A listed slice styles the row of its name. **Set rows** from Logic.
 
+**From Logic** (select the Pie; the palette lists its nodes):
+- **Pie data:** the one way values go in. Point it at where the data is (`msg.payload`). It takes:
+  - slice names with their values, `{ "Shift 1": 42, "Shift 2": 17 }`;
+  - a list of rows `[{ name, value }]`;
+  - or one number for a slice chosen under Advanced.
+
+  Names are forgiving: `Shift1`, `shift_1` and `SHIFT 1` all fill *Shift 1*, and a slice's Id works too. A name no slice has becomes a slice of its own (Advanced: or is left out). Slices the message leaves out keep their last value (Advanced: or go to 0, or are taken out). A value that is not a number is skipped, with one warning in the browser console. Its dialog has a **Try it** box: a message, and the real Pie drawn from it ("3 of 3 slices filled").
+- **Pie settings:** the Pie's inspector (slices' names and colours, legend, centre, …, not the rows: they are data). The settings changed there are applied when a message arrives; everything else stays as designed.
+- **Events:** On Slice Click, On Slice Toggle, and each slice's On Click / On State Change / On Stale / On Resume under its name.
+- The action behind Pie data, **Set data** `{ data, item, newNames, missing }`, answers `{ applied, skipped }`.
+
 **Look:** donut or pie, the ring width, **a half** (180°, opening down), the space between slices, rounded corners, a hovered slice moving out; labels: name / % / value (any mix), auto / outside / inside, size, % decimals.
 
 **Legend** (the shared part): any position, a list (the % or the value) or a **table** (Value, %); a click hides a slice and the % are of the rest (**On Slice Toggle**). **On Slice Click** `{ name, value, percent, group, id }` (a listed slice also fires its own On Click). Export CSV / Excel (a row per slice) / PNG. In the editor: sample slices (*Sample data*). It replaces the old Pie & Donut Chart (2026-10-06, no migration).

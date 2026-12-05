@@ -1748,6 +1748,34 @@ withHarness({
         }
     });
 
+    await ok('Pie data (setData, the Pie data node): slice names forgiving, a new name a slice of its own, one number into its slice, missing kept / zero / removed, bad values skipped', async () => {
+        await mount('pi4', 'pie', { slices: [{ id: 's1', name: 'Shift 1' }, { id: 's2', name: 'Shift 2' }, { id: 's3', name: 'Shift 3' }] }, { width: 480, height: 280 });
+        const shown = () => js(`(function () { var w = ${pw('pi4')}; w.draw(); return w._groups()[0].slices.filter(function (s) { return Number.isFinite(s.value); }).map(function (s) { return s.name + "=" + s.value; }); })()`);
+        // the powerMeter Function's message: keys without the space
+        let r = await js(`JSON.stringify(${pw('pi4')}.setData({ data: { Shift1: 42, shift_2: "17", "SHIFT 3": { value: 60 } } }))`);
+        assert.deepStrictEqual(JSON.parse(r), { applied: ['Shift 1', 'Shift 2', 'Shift 3'], skipped: [] });
+        assert.deepStrictEqual(await shown(), ['Shift 1=42', 'Shift 2=17', 'Shift 3=60']);
+        r = JSON.parse(await js(`JSON.stringify(${pw('pi4')}.setData({ data: { "Shift 1": 50, Overtime: 8, "Shift 2": "n/a" } }))`));
+        assert.deepStrictEqual(r.applied, ['Shift 1', 'Overtime'], 'a new name is a slice of its own');
+        assert.deepStrictEqual(r.skipped.map((x) => x.key), ['Shift 2'], 'not a number: skipped, said why');
+        assert.deepStrictEqual(await shown(), ['Shift 1=50', 'Shift 2=17', 'Shift 3=60', 'Overtime=8'], 'missing: kept (the default)');
+        await js(`${pw('pi4')}.setData({ data: { "Shift 1": 10 }, missing: "zero" })`);
+        assert.deepStrictEqual(await shown(), ['Shift 1=10', 'Shift 2=0', 'Shift 3=0', 'Overtime=0'], 'missing: 0');
+        await js(`${pw('pi4')}.setData({ data: { "Shift 2": 5, Night: 3 }, missing: "remove", newNames: "skip" })`);
+        assert.deepStrictEqual(await shown(), ['Shift 2=5'], 'missing: taken out; a new name left out (skip)');
+        await js(`${pw('pi4')}.setData({ data: 33, item: "s3" })`);
+        assert.ok((await shown()).includes('Shift 3=33'), 'one number into the chosen slice');
+        assert.strictEqual(await js(`${pw('pi4')}.setData({ data: [{ name: "Jam", value: 4 }] }).applied[0]`), 'rows', 'a list: the rows');
+        const def = await js(`JSON.stringify(NEXA.getComponent("nexa-ui-pie").logic)`);
+        assert.deepStrictEqual(JSON.parse(def).dataProps, ['rows'], 'the settings node leaves the rows out');
+        // the same bad value again: no second warning (one per kind of problem, never one per message)
+        await js(`${pw('pi4')}.setData({ data: { "Shift 2": "n/a" } })`);
+        const mine = logs.filter((l) => /\[nexa-ui-pie\] Pie data skipped/.test(l));
+        assert.deepStrictEqual(mine.map((l) => l.replace(/^console\.\w+ /, '')), ['[nexa-ui-pie] Pie data skipped: Shift 2 - not a number: "n/a"', '[nexa-ui-pie] Pie data skipped: Night - no slice of that name'], 'each problem said once');
+        // they were caused on purpose here: the page-wide "no warnings" check below is about the rest
+        for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
+    });
+
     // ---- Radar / Rose ---------------------------------------------------------------------------------
     const rdw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
 
