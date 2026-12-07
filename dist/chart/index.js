@@ -12,3 +12,4 @@ import "./bargauge.js";
 import "./area.js";
 import "./kpi.js";
 import "./histogram.js";
+import "./heatmap.js";

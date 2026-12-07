@@ -19,7 +19,7 @@ async function ok(label, fn) { if (only && !only.test(label)) return; await fn()
 const P = 'nexa-ui-';
 const ALL = ['button', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
     'text', 'heading', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
-    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'data-grid'];
+    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
 withHarness({
@@ -44,7 +44,7 @@ withHarness({
         await settle();
     };
 
-    await ok('all 49 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 50 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
@@ -2765,7 +2765,7 @@ withHarness({
         await js('delete window.__big; 1');
     });
 
-    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
+    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar, Heatmap): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
         const kinds = [['line-chart', { series: [{ id: 's1', name: 'Speed' }] }, 'appendPoints', [{ x: 1727852400000, y: 3 }], { list: 'series', id: 's1' }],
             ['state-timeline', { rows: [{ id: 'r1', name: 'Filler' }] }, 'appendChange', { time: 1727852400000, state: 1 }, { list: 'rows', id: 'r1' }],
             ['column-chart', { series: [{ id: 's1', name: 'Load' }, { id: 's2', name: 'Temp', type: 'line' }] }, 'setData', { A: 3 }, { list: 'series', id: 's1' }],
@@ -2775,7 +2775,8 @@ withHarness({
             ['pie', { slices: [{ id: 's1', name: 'Load' }] }, 'setValue', 21.5, { list: 'slices', id: 's1' }],
             ['scatter', {}, 'setRows', [{ x: 1, y: 2 }], null],
             ['radar', {}, 'setRows', [{ series: 'A', x: 1, y: 2, z: 3 }], null],
-            ['spc', {}, 'setRows', [{ time: 1727852400000, value: 2 }, { time: 1727852460000, value: 3 }], null]];
+            ['spc', {}, 'setRows', [{ time: 1727852400000, value: 2 }, { time: 1727852460000, value: 3 }], null],
+            ['heatmap', {}, 'setRows', [{ time: 1727852400000, value: 2 }], null]];
         for (const [id, props, action, payload, target] of kinds) {
             await mount('sd-ed-' + id, id, props, { width: 500, height: 220, design: true });
             await js('new Promise(function (r) { setTimeout(r, 150); })');
@@ -2790,6 +2791,34 @@ withHarness({
             const pg = await js(`(function () { var w = NexaTest.wc("sd-pg-${id}"); w.draw(); return { badge: !!w.renderRoot.querySelector(".sample-badge"), data: w._hasData() }; })()`);
             assert.deepStrictEqual(pg, { badge: false, data: false }, id + ': a page with no data is empty');
         }
+    });
+
+    await ok('Heatmap: readings with a time fill hour x weekday (average per cell, every hour shown); category rows; count; days window; append keeps Rows kept; steps colours; On Cell Click; export', async () => {
+        // Monday 2026-12-07 08:00 and 08:30 local: one cell, averaged; Tuesday 09:00 another
+        const t = (d, h, m) => new Date(2026, 11, d, h, m || 0).getTime();
+        await mount('hm1', 'heatmap', { timeField: 'ts', valueField: 'kwh' }, { width: 600, height: 280 });
+        await js(`NexaTest.wc("hm1").setRows(${JSON.stringify([{ ts: t(7, 8), kwh: 10 }, { ts: t(7, 8, 30), kwh: 20 }, { ts: t(8, 9), kwh: 50 }, { ts: t(8, 10), kwh: null }])}); 1`); await settle();
+        const m = await js(`(function () { var w = NexaTest.wc("hm1"), m = w._model(); var out = {}; m.cells.forEach(function (c, k) { var ij = k.split("|"); out[m.ys[+ij[1]] + " " + m.xs[+ij[0]]] = [c.v, c.n]; }); return { xs: m.xs.length, ys: m.ys, cells: out }; })()`);
+        assert.strictEqual(m.xs, 24, 'every hour of the day is a column, even with no reading');
+        assert.deepStrictEqual(m.ys, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], 'the week starts on Monday');
+        assert.deepStrictEqual(m.cells, { 'Mon 08': [15, 2], 'Tue 09': [50, 1] }, 'averaged per cell; a missing reading is no 0');
+        assert.ok(await painted('hm1') > 1500, 'drawn');
+        // a click on the Monday 08 cell
+        const ev = await js(`(function () { var w = NexaTest.wc("hm1"), g = w._grid, pl = w._plotEl(), r = pl.getBoundingClientRect(); w._click({ clientX: r.left + g.x0 + g.cw * 8.5, clientY: r.top + g.y0 + g.ch * 0.5 }); return NexaTest.item("hm1").events.filter(function (e) { return e[0] === "cellClick"; }).map(function (e) { return e[1]; }); })()`);
+        assert.deepStrictEqual(ev, [{ x: '08', y: 'Mon', value: 15, count: 2 }]);
+        // count, append, the last-days window
+        await mount('hm2', 'heatmap', { timeField: 'ts', valueField: '', aggregate: 'count', bucket: 'hour-date', days: 1, maxRows: 100 }, { width: 600, height: 280 });
+        await js(`NexaTest.wc("hm2").appendRows(${JSON.stringify([{ ts: t(1, 3) }, { ts: t(7, 3) }])}); NexaTest.wc("hm2").appendRows({ ts: ${t(7, 3, 20)} }); 1`); await settle();
+        const c = await js(`(function () { var m = NexaTest.wc("hm2")._model(); return { ys: m.ys, v: Array.from(m.cells.values()).map(function (c) { return c.v; }) }; })()`);
+        assert.deepStrictEqual(c, { ys: ['2026-12-07'], v: [2] }, 'rows counted; only the last day');
+        // category rows with steps
+        await mount('hm3', 'heatmap', { mode: 'category', xField: 'shift', yField: 'machine', valueField: 'oee', colorMode: 'steps' }, { width: 420, height: 260 });
+        await js(`NexaTest.wc("hm3").setRows(${JSON.stringify([{ machine: 'M1', shift: 'A', oee: 50 }, { machine: 'M1', shift: 'B', oee: 90 }, { machine: 'M2', shift: 'A', oee: 70 }])}); 1`); await settle();
+        const k = await js(`(function () { var w = NexaTest.wc("hm3"), m = w._model(); return { xs: m.xs, ys: m.ys, red: w._fill(m, 50).fill === w.statusColor("error"), green: w._fill(m, 90).fill === w.statusColor("success"), yellow: w._fill(m, 70).fill === w.statusColor("warning") }; })()`);
+        assert.deepStrictEqual(k, { xs: ['A', 'B'], ys: ['M1', 'M2'], red: true, green: true, yellow: true });
+        assert.strictEqual(await js('NexaTest.wc("hm3").exportData({ format: "csv" })'), 2, 'export: a row per machine');
+        const d = await js(`NEXA.getComponent("${P}heatmap").logic.data`);
+        assert.deepStrictEqual([d.shape, d.action, d.appendAction, d.fields], ['rows', 'setRows', 'appendRows', ['timeField', 'xField', 'yField', 'valueField']]);
     });
 
     await ok('Column Chart: the inspector is a Power BI style format pane: its cards in order, series as a list of items', async () => {

@@ -468,6 +468,18 @@ Several measures of one thing at a glance, and where it leans: a line's OEE part
 - **Look:** polygon or circle grid, rings and their values, straight / smooth lines or points only, fill, value labels, colours; at each axis its name, or its name and the first series' value.
 - Data: rows wide (`[{ "series": "L11", "OEE": 82, "Quality": 97 }]`) or long (`{ series, axis, value }`), **Set series** / **Remove a series** from Logic, or each axis' live tag (one Live series). **On Point Click** `{ series, axis, value, percent, target, short }`, **On Series Toggle**. Legend part (average % of the scales, axes short of the target). Export CSV / Excel (with the Axes sheet) / PNG. Sample data in the editor.
 
+### Heatmap (`nexa-ui-heatmap`)
+
+When something is high or low: energy per hour of each weekday, OEE per machine and shift, the hours alarms come most.
+
+- **Readings with a time** (the default): send `[{ "ts": 1765000000000, "kwh": 42 }, …]` and the chart puts each reading in its cell itself. **Grid**: hour of the day × weekday (the default; the week starts on Monday, Sunday or Saturday), hour × date, shift × date (shifts start at `06:00, 14:00, 22:00`; a night shift belongs to the date it started), weekday × week, day of the month × month. Every hour (weekday, shift, day) is a column even when it had no reading. **Only the last … days** keeps a recent pattern.
+- **Rows that name both sides** (The rows are: Category): `[{ "machine": "M1", "shift": "A", "oee": 78 }]` with Across (X) and Down (Y) fields, in the order they first come.
+- **A cell shows** the average (default), sum, maximum, minimum, last value, or the **count** of rows (with no value field: alarms per hour). A missing value is no 0.
+- **Colours:** a gradient of one colour (the theme's first chart colour, or yours) from faint = low to strong = high, **Lower is stronger** for downtime or scrap, the scale from / to fixed or the data's; or **Steps** with the theme's status colours (default OEE: below 60 red, from 60 yellow, from 85 green). The scale (a gradient bar or the steps) under the grid.
+- **Cells:** the numbers in them (when they fit), gap, corners, unit, decimals, an outline for a cell with no data.
+- **From Logic:** the Heatmap data node: the rows, with Time / Value (or Across / Down / Value) typed in the node; **Replace** (a new picture) or **Append** (live readings; the oldest go past **Rows kept**, 100 000). Actions: **Set rows**, **Append rows**, **Clear**, **Export**. **On Cell Click** `{ x, y, value, count }`.
+- Tooltip (the cell, what it shows, how many rows), export CSV / Excel (a row per Y, a column per X) / PNG, sample data in the editor (an office's week).
+
 ### SPC / Control Chart (`nexa-ui-spc`)
 
 Is the process stable (in control), and is it capable? Measurements or counts from rows (a query) or a live tag.
