@@ -103,7 +103,8 @@ export const pie = defineUI({
     logic: {
         data: { action: "setData", label: "Pie data", pickItem: true, example: { "Shift 1": 42, "Shift 2": 17, "Shift 3": 60 },
             help: "Slice names with their values { \"Shift 1\": 42, \"Shift 2\": 17 }, a list of rows [{ name, value }], or one number (its slice: under Advanced)." },
-        dataProps: ["rows"]
+        dataProps: ["rows"],
+        actions: ["exportData", "clearAll"]
     },
 
     actions: {

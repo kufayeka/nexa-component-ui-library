@@ -8,6 +8,14 @@ import { TimeChartElement } from "./time-chart.js";
 import { timeProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
 import { legendProps, legendTemplate, legendPlace, fillLegend, placeInsideLegend } from "./legend.js";
 import { parseValueMap } from "./readout.js";
+
+/** A field of a point by its name, a dotted path too ("meter.kwh"); undefined when it is not there. */
+function fieldOf(pt, path) {
+    if (Object.prototype.hasOwnProperty.call(pt, path)) return pt[path];
+    let v = pt;
+    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
+    return v;
+}
 import { valueOrNaN, gapSpec, splitRuns, bridgesOf, missingProps, missingFields } from "./gaps.js";
 import { OWN_ONLY_KEYS, axisFields, ownAxisOnly, yAxisField, axesProp, resolveAxes, axisKeyOf, groupByAxis, sideOf, scaleRange, unionRange } from "./axes.js";
 
@@ -373,9 +381,28 @@ export const lineChart = defineUI({
         seriesToggle: { label: "On Series Toggle", payload: { series: "string", visible: "boolean" }, help: "The viewer showed / hid a series in the legend." }
     },
 
+    // Its Logic: ONE data node ("Line data", the setData action below) that appends a point or replaces everything shown, with each
+    // value's place in a point typed by the person (time <- "ts", Shift 1 <- "line1"); its settings (the inspector); its commands
+    // (the Line actions node: the actions listed here); and its events. Data, look and commands never share a node.
+    logic: {
+        data: {
+            action: "setData", label: "Line data", shape: "points",
+            example: { ts: "2026-12-07T08:01:00", line1: 42, line2: 17 },
+            help: "Append: one point, an object { ts, line1, … }. Replace: a list of points [{ ts, line1, … }, …], everything shown is swapped for them."
+        },
+        actions: ["showLast", "setRange", "followLive", "clearAll", "clear", "show", "hide", "exportData", "addAnnotation", "clearAnnotations"]
+    },
+
     actions: {
         ...timeActions(),
-        clearAll: { label: "Clear every series" }
+        setData: {
+            label: "Set data", help: "What the Line data node sends: { data, mode: \"append\" | \"replace\", time, fields: { seriesId: field } }. data = one point (an object) or a list of points.",
+            example: "{ \"data\": { \"ts\": 1733558460000, \"line1\": 42 }, \"mode\": \"append\", \"time\": \"ts\", \"fields\": { \"s1\": \"line1\" } }"
+        },
+        clearAll: { label: "Clear every line" },
+        clear: { label: "Clear one line", params: { series: "string" }, help: "Empties that line (its name or Id)." },
+        show: { label: "Show a line", params: { series: "string" }, help: "Shows that line (its name or Id), as its legend entry would." },
+        hide: { label: "Hide a line", params: { series: "string" }, help: "Hides that line (its name or Id); its data is kept." }
     },
 
     view: class extends TimeChartElement {
@@ -610,6 +637,71 @@ export const lineChart = defineUI({
             this.scheduleDraw();
             this.requestUpdate();
         }
+
+        /**
+         * The Line data node's message (logic.data). `o.data` is one point (an object) or a list of points; each value is read from the
+         * field the person typed for its line (`o.fields[seriesId]`; a line never given one reads its own name, so a new node works at
+         * once; "" = the line is not fed). The time is the point's `o.time` field (ms, seconds, an ISO text or a Date), else now.
+         *   mode "append": the points are added after the ones shown (a list is added whole: a PLC's buffered batch).
+         *   mode "replace": everything shown is swapped for them, the lines no point feeds are emptied too.
+         * -> { points, filled: [line names], skipped: [{ key, why }] }; each kind of problem is warned once in the browser console.
+         */
+        setData(o) {
+            o = o || {};
+            const out = { points: 0, filled: [], skipped: [] };
+            const raw = o.data;
+            const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : null;
+            if (!list) {
+                out.skipped.push({ key: "", why: raw === undefined || raw === null ? "no data in the message" : "not a point: " + JSON.stringify(raw) });
+                this._warnOnce("shape", "Line data: a point is an object { ts, line1, … }; the message had " + (raw === undefined || raw === null ? "nothing" : JSON.stringify(raw)) + " at the path the node reads.");
+                return out;
+            }
+            const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+            const timeField = typeof o.time === "string" ? o.time.trim() : "";
+            const replace = o.mode === "replace";
+            const now = Date.now();
+            const series = this.seriesList();
+            const buckets = new Map(series.map((s) => [s._key, []]));
+            const missingField = new Set();
+            let badTime = 0;
+            for (const pt of list) {
+                if (!pt || typeof pt !== "object") continue;
+                let x = now;
+                if (timeField) { x = timeOf(fieldOf(pt, timeField)); if (!Number.isFinite(x)) { badTime++; continue; } }
+                out.points++;
+                for (const s of series) {
+                    const typed = fields[s.id] !== undefined;
+                    const f = typed ? String(fields[s.id]).trim() : String(s.name || s.id || "");
+                    if (!f) continue;
+                    const v = fieldOf(pt, f);
+                    // a field the person typed and the point lacks is a slip worth saying; a line that only reads its own name is just not in this message
+                    if (v === undefined) { if (typed) missingField.add(s.name || s.id); continue; }
+                    buckets.get(s._key).push({ x, y: v });
+                }
+            }
+            if (badTime) out.skipped.push({ key: timeField, why: badTime + " point" + (badTime === 1 ? "" : "s") + " without a time in " + timeField });
+            missingField.forEach((n) => out.skipped.push({ key: n, why: "its field is not in the point" }));
+            for (const s of series) {
+                const pts = buckets.get(s._key), st = this._state(s);
+                if (replace) {
+                    st.demo = false;
+                    st.buf.loadArray(pts.map((p) => ({ x: p.x, y: p.y })), "x", "y");
+                    this._scanInt(st);
+                    st.lastAt = now;
+                    if (pts.length) out.filled.push(s.name || s.id);
+                } else if (pts.length) {
+                    // the points are { x, y } already: the line's own X / Y field names (for its Update node) do not apply here
+                    const { added } = this._add(Object.assign({}, s, { xField: "x", yField: "y" }), st, pts);
+                    if (added) out.filled.push(s.name || s.id);
+                }
+            }
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.why.replace(/^\d+ points? /, "")).join("|"), "Line data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            this.scheduleDraw();
+            this.requestUpdate();
+            return out;
+        }
+
+        _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-line-chart] " + text); }
 
         // kept for v1 / v2 flows: the chart's Update node appending to a series named in params
         clearPoints() { this.clearAll(); }

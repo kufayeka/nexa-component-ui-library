@@ -1776,6 +1776,39 @@ withHarness({
         for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
     });
 
+    await ok('Line data (setData, the Line data node): Append one point, Replace with a list, the time and each line read from the fields typed, a line never given a field reads its name, each problem warned once', async () => {
+        await mount('lc-data', 'line-chart', { series: [S('s1', { name: 'Shift 1' }), S('s2', { name: 'Shift 2' }), S('s3', { name: 'Shift 3' })] }, { width: 500, height: 260 });
+        const pts = (i) => js(`(function () { var w = ${series('lc-data')}, s = w.seriesList()[${i}], b = w._state(s).buf, out = []; for (var k = 0; k < b.count; k++) out.push([b.getX(k), b.getY(k)]); return JSON.stringify(out); })()`).then(JSON.parse);
+        const fields = { s1: 'line1', s2: 'meter.kwh', s3: '' };
+        // Append: one point, its time from "ts" (an ISO text), a dotted path, a line set to "" gets nothing
+        let r = JSON.parse(await js(`JSON.stringify(${series('lc-data')}.setData({ mode: "append", time: "ts", fields: ${JSON.stringify(fields)}, data: { ts: ${JSON.stringify(new Date(T0).toISOString())}, line1: 42, meter: { kwh: 7.5 }, line3: 99 } }))`));
+        assert.deepStrictEqual(r, { points: 1, filled: ['Shift 1', 'Shift 2'], skipped: [] });
+        assert.deepStrictEqual(await pts(0), [[T0, 42]]); assert.deepStrictEqual(await pts(1), [[T0, 7.5]]); assert.deepStrictEqual(await pts(2), [], 'a line set to "" is not fed');
+        await js(`${series('lc-data')}.setData({ mode: "append", time: "ts", fields: ${JSON.stringify(fields)}, data: { ts: ${T0 + 1000}, line1: 43, meter: { kwh: 8 } } })`);
+        assert.deepStrictEqual(await pts(0), [[T0, 42], [T0 + 1000, 43]], 'appended after the points shown (ms time)');
+        // Replace: a list swaps everything shown, the lines it does not feed are emptied
+        r = JSON.parse(await js(`JSON.stringify(${series('lc-data')}.setData({ mode: "replace", time: "ts", fields: { s1: "line1", s2: "", s3: "" }, data: [{ ts: ${T0 + 5000}, line1: 1 }, { ts: ${T0 + 4000}, line1: 2 }] }))`));
+        assert.strictEqual(r.points, 2);
+        assert.deepStrictEqual(await pts(0), [[T0 + 4000, 2], [T0 + 5000, 1]], 'the list, in time order');
+        assert.deepStrictEqual(await pts(1), [], 'a line the list does not feed is emptied');
+        // no fields typed: each line reads its own name; no time field: now
+        const before = Date.now();
+        r = JSON.parse(await js(`JSON.stringify(${series('lc-data')}.setData({ data: { "Shift 3": 5 } }))`));
+        assert.deepStrictEqual(r.filled, ['Shift 3']);
+        const p3 = await pts(2); assert.strictEqual(p3.length, 1); assert.ok(p3[0][0] >= before - 5 && p3[0][1] === 5, 'time = when it arrived');
+        // problems: a bare number, a point without its time, a field not in the point (each warned once)
+        r = JSON.parse(await js(`JSON.stringify(${series('lc-data')}.setData({ data: 42 }))`));
+        assert.strictEqual(r.points, 0);
+        await js(`${series('lc-data')}.setData({ data: 42 })`);
+        r = JSON.parse(await js(`JSON.stringify(${series('lc-data')}.setData({ time: "ts", fields: { s1: "line1", s2: "nope", s3: "" }, data: [{ line1: 1 }, { ts: ${T0 + 9000}, line1: 3 }] }))`));
+        assert.deepStrictEqual(r.skipped.map((x) => x.why), ['1 point without a time in ts', 'its field is not in the point']);
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-line-chart").logic)`));
+        assert.strictEqual(def.data.shape, 'points'); assert.ok(def.actions.includes('showLast') && !def.actions.includes('setData'), 'its commands, never its data action');
+        const mine = logs.filter((l) => /\[nexa-ui-line-chart\] Line data/.test(l));
+        assert.strictEqual(mine.length, 2, 'the bare number said once, the skipped fields once: ' + mine.join(' | '));
+        for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
+    });
+
     // ---- Radar / Rose ---------------------------------------------------------------------------------
     const rdw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
 

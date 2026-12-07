@@ -198,23 +198,16 @@ A sheet like Excel, in the category **UI · Data**: columns **A … Z, AA … ZZ
 
 A time-series chart driven by Logic.
 
-**In Logic** (the Events tab), a chart is:
-- **One "Update chart" node.** It covers the chart's own props (time range, time axis, axes, tooltip, legend, thresholds, annotations, zoom & pan, export) and its actions:
-  - **Follow live**;
-  - **Show the last …** (`{span: "8h"}`): live, that span (as a range button);
-  - **Show a time range** (`{from, to}`);
-  - **Clear every series**;
-  - **Add annotation** (`addAnnotation({ time, label, color })`);
-  - **Set annotations** (`setAnnotations([{ time, label, color }])`);
-  - **Clear annotations** (`clearAnnotations`);
-  - **Export** (`{format: "csv" | "xlsx", range: "visible" | "all"}`): downloads on the viewer's screen;
-  - **Export PNG** (`exportPNG`): downloads the chart image.
-- **Per series, its own Update node** for that series' props and its actions:
-  - **Append points** (`{x, y}`, `[{x, y}, …]`, or a number: time = now);
-  - **Replace points**;
-  - **Clear**, **Show**, **Hide**.
-
-  Its message is the series' own: a series field bound to Message reads what its node got, so two series can both read `msg.payload`.
+**From Logic** (select the chart; the palette lists its nodes):
+- **Line data** (blue): the values, and nothing else.
+  - **This data: Append** (one point, an object `{ ts, line1, … }`, added after the points shown) or **Replace** (a list of points `[{ ts, line1, … }, …]`: everything shown is swapped).
+  - **The points are in**: `msg.payload` by default.
+  - **Inside each point**: type the field of the **time** (`ts`; empty = the moment the message arrives; ms, seconds or an ISO text) and of **each line** (`line1`; a dotted path `meter.kwh` works; empty = that line gets no point). A line never given a field reads its own name.
+  - **Try it**: paste a message and the real chart is drawn from it, with "1 point · 3 of 3 lines filled" or what is wrong ("Shift 2: line2 not in the point").
+  - Each kind of problem is warned once in the browser console, never once per message.
+- **Line settings** (purple): its inspector; tick the settings a message changes.
+- **Line actions** (grey): one command each time a message arrives: **Show the last …** (`span`: 15m, 1h, 8h), **Show a time range** (`from`, `to`), **Follow live**, **Clear every line**, **Clear one line** / **Show a line** / **Hide a line** (`series`: its name), **Export** (`format`: csv / xlsx / png), **Add annotation**, **Clear annotations**. A value left empty is read from `msg.payload`.
+- The old Update node with **Append points** / **Replace points** per series still works for flows that use it.
 - **Chart events:**
   - **On Range Change** {from, to, live, cause}: load what the time shown needs;
   - **On Live / Paused**;
@@ -425,6 +418,7 @@ Parts of a whole: downtime by reason, energy by area, output by product. **The r
 
   Names are forgiving: `Shift1`, `shift_1` and `SHIFT 1` all fill *Shift 1*, and a slice's Id works too. A name no slice has becomes a slice of its own (Advanced: or is left out). Slices the message leaves out keep their last value (Advanced: or go to 0, or are taken out). A value that is not a number is skipped, with one warning in the browser console. Its dialog has a **Try it** box: a message, and the real Pie drawn from it ("3 of 3 slices filled").
 - **Pie settings:** the Pie's inspector (slices' names and colours, legend, centre, …, not the rows: they are data). The settings changed there are applied when a message arrives; everything else stays as designed.
+- **Pie actions:** a command each time a message arrives: **Export** (`format`: csv / xlsx / png; empty = `msg.payload`) or **Clear every slice**.
 - **Events:** On Slice Click, On Slice Toggle, and each slice's On Click / On State Change / On Stale / On Resume under its name.
 - The action behind Pie data, **Set data** `{ data, item, newNames, missing }`, answers `{ applied, skipped }`.
 
