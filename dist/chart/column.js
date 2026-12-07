@@ -25,6 +25,13 @@ import { TimeSeriesRingBuffer, lowerBoundRing, upperBoundRing, M4Decimator } fro
 import { TimeChartElement } from "./time-chart.js";
 import { timeProps, refreshProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
 import { legendProps, legendTemplate, legendPlace, fillLegend, placeInsideLegend } from "./legend.js";
+/** A field of a point by its name, a dotted path too ("meter.kwh"); undefined when it is not there (as the Line Chart reads it). */
+function fieldOf(pt, path) {
+    if (Object.prototype.hasOwnProperty.call(pt, path)) return pt[path];
+    let v = pt;
+    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
+    return v;
+}
 import { valueOrNaN, gapSpec, splitRuns, bridgesOf, missingProps, missingFields } from "./gaps.js";
 
 const TYPES = [["column", "Column (a bar when horizontal)"], ["line", "Line"], ["target", "Target marker (a plan per category)"]];
@@ -258,8 +265,29 @@ export const columnChart = defineUI({
         seriesToggle: { label: "On Series Toggle", payload: { series: "string", visible: "boolean" }, help: "The viewer showed / hid a series in the legend." }
     },
 
+    // Its Logic: ONE data node ("Column data", the feedData action below). Each point is a category with a value per series, the person
+    // typing where each one is (Category <- "floor", Energy <- "kwh"); or, for rows that come from a database, each row is ONE value
+    // with its series named in a field (Category <- "floor", Series name <- "reason", Value <- "minutes"). Its settings are the
+    // inspector, its commands the Column actions node, and its events.
+    logic: {
+        data: {
+            action: "feedData", label: "Column data", shape: "points", xLabel: "Category (X)", rows: true,
+            example: { floor: "F1", kwh: 12, m3: 3 },
+            help: "Append: one point, an object { floor, kwh, … }; a category already shown gets the new value. Replace: a list of points [{ floor, kwh, … }, …], everything shown is swapped for them."
+        },
+        dataProps: ["rows"],
+        actions: ["clearAll", "clearSeries", "showSeries", "hideSeries", "exportData", "showLast", "setRange", "followLive", "addAnnotation", "clearAnnotations"]
+    },
+
     actions: {
         ...timeActions(),
+        feedData: {
+            label: "Feed data", help: "What the Column data node sends: { data, mode: \"append\" | \"replace\", time: the category field, fields: { seriesId: field }, layout: \"wide\" | \"long\", seriesField, valueField }.",
+            example: "{ \"data\": [{ \"floor\": \"F1\", \"kwh\": 12 }], \"mode\": \"replace\", \"time\": \"floor\", \"fields\": { \"energy\": \"kwh\" } }"
+        },
+        clearSeries: { label: "Clear one series", params: { series: "string" }, help: "Empties that series (its name or Id)." },
+        showSeries: { label: "Show a series", params: { series: "string" }, help: "Shows that series (its name or Id), as its legend entry would." },
+        hideSeries: { label: "Hide a series", params: { series: "string" }, help: "Hides that series (its name or Id); its data is kept." },
         setRows: { label: "Set rows", help: "Replaces the data with rows: an array of objects, mapped by the Data fields (x, y, split).", example: "[{ \"floor\": \"F1\", \"hour\": \"10:00\", \"kwh\": 12 }, …]" },
         appendRows: { label: "Append rows", help: "Adds rows to the data (a time x: in order or late; the same category and series are aggregated).", example: "[{ \"floor\": \"F1\", \"hour\": \"11:00\", \"kwh\": 14 }]" },
         clearAll: { label: "Clear every series" }
@@ -600,6 +628,104 @@ export const columnChart = defineUI({
         }
 
         clearAll() { this._resetData(); this._demoDone = true; this._demoSig = ""; this.viewRange = null; this.hover = null; this._rebuild(); }
+
+        /**
+         * The Column data node's message (logic.data). `o.data` is one point (an object) or a list of points.
+         *   layout "wide" (default): a point is a category with a value per series; each series reads the field the person typed
+         *     (`o.fields[seriesId]`; a series never given one reads its own name; "" = not fed).
+         *   layout "long": each row is ONE value: its series is named in `o.seriesField`, the number in `o.valueField`. A name no
+         *     series has becomes a new series (the palette's colour), the way rows split by a field do.
+         * The category is the field `o.time` (the key the points shape uses for its first field); empty = 1, 2, 3 … as they come.
+         *   mode "append": a category already shown for that series gets the new value (it keeps its place); a new one goes last.
+         *   mode "replace": everything shown is swapped for these points.
+         * A time X (the X axis set to "A time", or Replace with times): the points go into each series' time ring instead.
+         * -> { points, filled: [series names], skipped: [{ key, why }] }; each kind of problem is warned once in the console.
+         */
+        feedData(o) {
+            o = o || {};
+            const out = { points: 0, filled: [], skipped: [] };
+            const raw = o.data;
+            const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : null;
+            if (!list) {
+                out.skipped.push({ key: "", why: raw === undefined || raw === null ? "no data in the message" : "not a point: " + JSON.stringify(raw) });
+                this._warnOnce("shape", "Column data: a point is an object { floor, kwh, … }; the message had " + (raw === undefined || raw === null ? "nothing" : JSON.stringify(raw)) + " at the path the node reads.");
+                return out;
+            }
+            const replace = o.mode === "replace";
+            const xField = typeof o.time === "string" ? o.time.trim() : "";
+            const long = o.layout === "long";
+            const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+            const sField = String(o.seriesField || "").trim(), vField = String(o.valueField || "").trim();
+            if (long && (!sField || !vField)) {
+                out.skipped.push({ key: "", why: "each row is one value, but the field of the series name or of the value is not typed" });
+                this._warnOnce("long", "Column data: " + out.skipped[0].why + ".");
+                return out;
+            }
+
+            // the points as plain rows { x, y, s } (s = the series' key: its Id, or the name a long row gives)
+            const rows = [], missingField = new Set();
+            let noX = 0, next = replace ? 0 : this._frame.cats.length;
+            const series = long ? [] : this.seriesList().filter((s) => !s._auto || !xField || s._key !== xField);
+            for (const pt of list) {
+                if (!pt || typeof pt !== "object") continue;
+                let x = xField ? fieldOf(pt, xField) : String(++next);
+                if (x === undefined || x === null || x === "") { noX++; continue; }
+                out.points++;
+                if (long) {
+                    const name = fieldOf(pt, sField), v = fieldOf(pt, vField);
+                    if (name === undefined || name === null || name === "" || v === undefined) { missingField.add(sField + " / " + vField); continue; }
+                    rows.push({ x, y: v, s: String(name) });
+                    continue;
+                }
+                for (const s of series) {
+                    const typed = fields[s.id] !== undefined;
+                    const f = typed ? String(fields[s.id]).trim() : String(s.name || s.id || "");
+                    if (!f) continue;
+                    const v = fieldOf(pt, f);
+                    // a field the person typed and the point lacks is a slip worth saying; a series that only reads its own name is just not in this message
+                    if (v === undefined) { if (typed) missingField.add(s.name || s.id); continue; }
+                    rows.push({ x, y: v, s: this._own(s) });
+                }
+            }
+            if (noX) out.skipped.push({ key: xField, why: noX + " point" + (noX === 1 ? "" : "s") + " without a category in " + xField });
+            missingField.forEach((n) => out.skipped.push({ key: n, why: "its field is not in the point" }));
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.why.replace(/^\d+ points? /, "")).join("|"), "Column data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            if (!rows.length && !replace) return out;
+
+            this._dropDemo();
+            // a time X: the X axis says so, or (nothing shown yet / Replace) the categories are times
+            const time = this.p.xType === "time" || (this.p.xType === "auto" || !this.p.xType) && (replace || !this._hasAny() ? rows.length > 0 && detectXType(rows.map((r) => r.x)) === "time" : this._time());
+            if (time) {
+                if (replace || !this._time()) { this._resetData(); this._xt = "time"; }
+                const byKey = new Map();
+                rows.forEach((r) => { if (!byKey.has(r.s)) byKey.set(r.s, []); byKey.get(r.s).push({ x: r.x, y: r.y }); });
+                byKey.forEach((pts, key) => this._pushTime(key, key, pts));
+            } else {
+                if (replace || this._time()) { this._resetData(); this._xt = "category"; }
+                // Append: the same category of the same series is replaced in place (it keeps its position); a new one goes last
+                const fresh = new Map(rows.map((r) => [r.s + "\u0001" + String(r.x), r]));
+                const placed = new Set();
+                this._canon = this._canon.reduce((acc, r) => {
+                    const k = r.s + "\u0001" + String(r.x), nu = fresh.get(k);
+                    if (!nu) { acc.push(r); return acc; }
+                    if (!placed.has(k)) { acc.push(nu); placed.add(k); }
+                    return acc;
+                }, []);
+                fresh.forEach((r, k) => { if (!placed.has(k)) this._canon.push(r); });
+            }
+            this._sl = null;
+            this._rebuild();
+            const names = new Set(rows.map((r) => r.s));
+            this.seriesList().forEach((s) => { if (names.has(this._own(s)) || names.has(s._data && s._data.key)) out.filled.push(s.name || s.id); });
+            return out;
+        }
+
+        _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-column-chart] " + text); }
+
+        // the Column actions node's commands: a series by its name or Id (params.series), not a Logic target
+        clearSeries(params) { this.clear(null, params && params.series); }
+        showSeries(params) { this.show(null, params && params.series); }
+        hideSeries(params) { this.hide(null, params && params.series); }
 
         _own(s) { return s.id || s._key; }
         _dropSeries(key) { this._canon = this._canon.filter((r) => r.s !== key); this._tser.delete(key); }

@@ -83,7 +83,21 @@ export const kpi = defineUI({
     parts: { chart: part("Chart container", "chart") },
 
     events: {},
+    // Its Logic, as the Gauge's: ONE data node ("KPI data", setData on ReadoutElement): the value of each tile, and its setpoint when
+    // the message has one, each read from the field the person typed; its settings (the inspector); its commands (Clear, Export).
+    logic: {
+        data: {
+            action: "setData", label: "KPI data", shape: "values",
+            example: { kwh: 1250, pf: 0.92, sp_pf: 0.95 },
+            help: "An object { kwh, pf, … }: each message sets the value shown now. Type the field of each tile's value, and of its setpoint if the message has one."
+        },
+        actions: ["clearAll", "exportData"]
+    },
     actions: {
+        setData: {
+            label: "Set data", help: "What the KPI data node sends: { data, fields: { tileId: field }, setpoints: { tileId: field } }. data = one object.",
+            example: "{ \"data\": { \"kwh\": 1250, \"sp1\": 1200 }, \"fields\": { \"k1\": \"kwh\" }, \"setpoints\": { \"k1\": \"sp1\" } }"
+        },
         clearAll: { label: "Clear every tile" },
         exportData: { label: "Export (download)", params: { format: "string" }, example: "{ \"format\": \"xlsx\" }  (csv | xlsx | png)" }
     },
@@ -103,6 +117,9 @@ export const kpi = defineUI({
         get itemsKey() { return "tiles"; }
         get itemFields() { return ordered; }
         get clickEvent() { return "tileClick"; }
+        // the KPI data node (setData: ReadoutElement, a values chart, as the Gauge): its name in the console
+        get dataLabel() { return "KPI data"; }
+        get logTag() { return "nexa-ui-kpi"; }
         tileList() { return this.itemList(); }
         findTile(ref) { return this.findItem(ref); }
 

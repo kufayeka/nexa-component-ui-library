@@ -175,6 +175,14 @@ export function itemsProp(o) {
     };
 }
 
+/** A field of the message by its name, a dotted path too ("boiler.pv"); undefined when it is not there. */
+function fieldOf(obj, path) {
+    if (Object.prototype.hasOwnProperty.call(obj, path)) return obj[path];
+    let v = obj;
+    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
+    return v;
+}
+
 export class ReadoutElement extends ChartElement {
     _items = new Map();     // key -> { buf, lastLive, demo, lastAt, stale, state }
     _rects = [];            // [{ t, x, y, w, h }] drawn (the pointer)
@@ -187,7 +195,10 @@ export class ReadoutElement extends ChartElement {
     mounted() { this.every(1000, () => { if (!this.isEditor) this._checkStale(); }); }
     propsChanged() { this.prepareData(); }
 
-    itemList() {
+    itemList() { return this._withSetpoints(this._rawItems()); }
+
+    // the items exactly as the inspector has them (cached while the prop is the same array)
+    _rawItems() {
         const raw = Array.isArray(this.p && this.p[this.itemsKey]) ? this.p[this.itemsKey] : [];
         const c = this._il;
         if (c && c.raw === raw) return c.list;
@@ -196,6 +207,68 @@ export class ReadoutElement extends ChartElement {
         this._il = { raw, list };
         return list;
     }
+
+    // the items as the inspector has them, with a setpoint a data message gave in place of the inspector's (until the page reloads)
+    _withSetpoints(list) {
+        if (!this._sp || !this._sp.size) return list;
+        return list.map((t) => (this._sp.has(t._key) ? Object.assign({}, t, { setpoint: this._sp.get(t._key) }) : t));
+    }
+
+    /**
+     * The data node's message of a values chart (logic.data, shape "values": a Gauge, a KPI). `o.data` is one object; each item's value is
+     * read from the field the person typed (`o.fields[itemId]`; an item never given one reads its own name; "" = the item is not fed),
+     * and its setpoint from `o.setpoints[itemId]` when one is typed (it replaces the inspector's setpoint until the page reloads).
+     * -> { set: [item names], setpoints: n, skipped: [{ key, why }] }; each kind of problem is warned once in the browser console.
+     */
+    setData(o) {
+        o = o || {};
+        const out = { set: [], setpoints: 0, skipped: [] };
+        const data = o.data;
+        const label = this.dataLabel;
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            out.skipped.push({ key: "", why: "not an object: " + JSON.stringify(data === undefined ? null : data) });
+            this._warnOnce("shape", label + ": the values are an object { pv1, sp1, … }; the message had " + JSON.stringify(data === undefined ? null : data) + " at the path the node reads.");
+            return out;
+        }
+        const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+        const setpoints = o.setpoints && typeof o.setpoints === "object" ? o.setpoints : {};
+        const now = Date.now();
+        if (!this._sp) this._sp = new Map();
+        for (const t of this._rawItems()) {
+            const name = t.name || t.id;
+            const typed = fields[t.id] !== undefined;
+            const f = typed ? String(fields[t.id]).trim() : String(name || "");
+            if (f) {
+                const raw = fieldOf(data, f);
+                // a typed field the message lacks is a slip worth saying; an item that only reads its own name is just not in this message
+                if (raw === undefined) { if (typed) out.skipped.push({ key: name, why: "its field " + f + " is not in the message" }); }
+                else {
+                    const v = typeof raw === "number" ? raw : raw === "" || raw === null ? NaN : Number(raw);
+                    if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "not a number: " + JSON.stringify(raw) });
+                    else if (this._add(t, this._state(t), [{ x: now, y: v }])) out.set.push(name);
+                }
+            }
+            const sf = setpoints[t.id] !== undefined ? String(setpoints[t.id]).trim() : "";
+            if (sf) {
+                const raw = fieldOf(data, sf);
+                const v = raw === undefined || raw === "" || raw === null ? NaN : Number(raw);
+                if (raw === undefined) out.skipped.push({ key: name, why: "its setpoint field " + sf + " is not in the message" });
+                else if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "setpoint not a number: " + JSON.stringify(raw) });
+                else { this._sp.set(t._key, v); out.setpoints++; }
+            }
+        }
+        if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.key + x.why.split(":")[0]).join("|"), label + " skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+        this.scheduleDraw();
+        this.requestUpdate();
+        return out;
+    }
+
+    /** The name of the chart's data node in its console warnings ("Gauge data"); a chart says its own. */
+    get dataLabel() { return "Data"; }
+    /** The component id its console warnings start with ("nexa-ui-gauge"). */
+    get logTag() { return "nexa-ui-readout"; }
+
+    _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[" + this.logTag + "] " + text); }
 
     _state(t) {
         // (the host may call propsChanged() before the fields are set up)
@@ -309,7 +382,7 @@ export class ReadoutElement extends ChartElement {
     }
 
     clear(params, target) { const t = this.findItem(target); if (!t) return; this._state(t).buf.clear(); this.scheduleDraw(); this.requestUpdate(); }
-    clearAll() { for (const st of this._items.values()) { st.buf.clear(); st.demo = false; } this.scheduleDraw(); this.requestUpdate(); }
+    clearAll() { if (this._sp) this._sp.clear(); for (const st of this._items.values()) { st.buf.clear(); st.demo = false; } this.scheduleDraw(); this.requestUpdate(); }
 
     // ---- figures ----------------------------------------------------------------------------------
     _spec(t) { return { notation: t.notation || "standard", decimals: t.decimals || "auto", separators: "locale", thousands: true }; }

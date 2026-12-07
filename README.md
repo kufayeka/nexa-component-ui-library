@@ -381,6 +381,18 @@ return msg;
 
 Columns (or horizontal bars), lines and target markers over categories, numbers or time: energy per floor, output per shift, plan vs actual, a combo of kWh columns and a temperature line.
 
+**From Logic** (select the chart; the palette lists its nodes):
+- **Column data** (blue): the values, and nothing else.
+  - **This data: Append** (one point, an object `{ floor, kwh, … }`; a category already shown gets the new value, in its place) or **Replace** (a list of points `[{ floor, kwh, … }, …]`: everything shown is swapped).
+  - **The points are in**: `msg.payload` by default.
+  - **Inside each point: One value per series**: type the field of the **Category (X)** (`floor`; empty = 1, 2, 3 … as they come; times make a time X) and of **each series** (`kwh`; empty = that series gets no value). A series never given a field reads its own name.
+  - **Inside each point: Each row is one value** (rows from a database): **Category** ← `floor`, **Series name** ← `reason`, **Value** ← `minutes`. A series name the chart does not have becomes a new series.
+  - **Try it**: paste a message and the real chart is drawn from it, with "3 points · 2 of 2 series filled" or "3 rows · 2 categories · 2 series (Jam new)".
+  - Each kind of problem is warned once in the browser console.
+- **Column settings** (purple): its inspector (without its Rows); tick the settings a message changes.
+- **Column actions** (grey): **Clear every series**, **Clear one series** / **Show a series** / **Hide a series** (`series`: its name), **Export**, and on a time X **Show the last …**, **Show a time range**, **Follow live**, **Add annotation**, **Clear annotations**.
+- The Rows prop and the Update node per series (Set data, Set a point, Append a point) still work.
+
 **A series is a Column, a Line or a Target**, on the **left** or the **right** axis. The chart's **Stack** is Off (side by side), Stacked or 100 %; each series says whether it is **In the stack**:
 - a column in the stack sits on the ones before it (the first at the bottom); a column out of it stands **beside** the pile;
 - a line in the stack is drawn at the **total so far** (the cumulative top); out of it, at its own value (a line has no width: it never stands "beside");
@@ -580,6 +592,12 @@ return msg;
 ### KPI / Stat (`nexa-ui-kpi`)
 
 Big values with their context (ISA-101: a value is never shown alone), one **tile** per value: a row of energy KPIs (kWh today, peak kW, power factor, cost), the output of a line against its plan. It replaces the old Sparkline (a KPI with the value hidden is a sparkline).
+
+**From Logic** (select the KPI; the palette lists its nodes), as the Gauge's:
+- **KPI data** (blue): one object, `msg.payload = { kwh: 1250, pf: 0.92, sp: 1200 }`. **Inside the message**, type per tile the field of its **Value** (`kwh`; a dotted path works; empty = that tile is not set; a tile never given one reads its own name) and, if the message has one, of its **Setpoint** (it replaces the inspector's setpoint until the page reloads; empty = the inspector's). **Try it** draws the real tiles: "2 of 2 tiles set · 1 setpoint".
+- **KPI settings** (purple): its inspector.
+- **KPI actions** (grey): **Clear every tile** (the inspector's setpoints come back), **Export**.
+- The sparkline fills from the values that come; a history is still loaded with the tile's Update node (Set history).
 
 **A tile is a Logic target** (its own Update node, message and events), like a series of the Line Chart:
 - **its value:** a **Live value** (a tag; every new value is a point, kept in a Float64 ring), or its Update node: **Set value** (`21.5` or `{ x, y }`), **Set history** (`[{ x, y }]`), **Clear**;

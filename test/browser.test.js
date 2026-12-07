@@ -2026,6 +2026,25 @@ withHarness({
         for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
     });
 
+    await ok('KPI data (setData on the Readout base, as the Gauge): each tile\'s value and setpoint from the fields typed, a tile never given a field reads its name, Clear brings the inspector\'s setpoint back, each problem warned once', async () => {
+        await mount('kp-data', 'kpi', { tiles: [{ id: 'k1', name: 'Energy', setpoint: 1000 }, { id: 'k2', name: 'PF' }] }, { width: 600, height: 200 });
+        const kw = gw('kp-data');
+        const now = () => js(`(function () { var w = ${kw}; return JSON.stringify(w.itemList().map(function (t) { var b = w._state(t).buf; return [t.name, b.count ? b.getY(b.count - 1) : null, Number(t.setpoint) || null]; })); })()`).then(JSON.parse);
+        let r = JSON.parse(await js(`JSON.stringify(${kw}.setData({ data: { kwh: 1250, sp: "1200", meter: { pf: 0.92 } }, fields: { k1: "kwh", k2: "meter.pf" }, setpoints: { k1: "sp" } }))`));
+        assert.deepStrictEqual(r, { set: ['Energy', 'PF'], setpoints: 1, skipped: [] });
+        assert.deepStrictEqual(await now(), [['Energy', 1250, 1200], ['PF', 0.92, null]]);
+        r = JSON.parse(await js(`JSON.stringify(${kw}.setData({ data: { PF: 0.88 } }))`));
+        assert.deepStrictEqual([r.set, r.skipped], [['PF'], []], 'no fields typed: each tile reads its own name');
+        await js(`${kw}.setData({ data: [1] })`); await js(`${kw}.setData({ data: [1] })`);
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-kpi").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.label, def.actions], ['values', 'KPI data', ['clearAll', 'exportData']]);
+        await js(`${kw}.clearAll()`);
+        assert.deepStrictEqual((await now())[0], ['Energy', null, 1000], 'Clear: the values gone, the inspector\'s setpoint back');
+        const mine = logs.filter((l) => /\[nexa-ui-kpi\] KPI data/.test(l));
+        assert.strictEqual(mine.length, 1, 'the not-an-object once: ' + mine.join(' | '));
+        for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
+    });
+
     await ok('Gauge: the arc (any sweep; a ring from the top), the value on its scale, a soft max, the steps as zones, the ticks (automatic, a step, a list), the peak over the window', async () => {
         await mount('ga1', 'gauge', { gauges: [{ id: 'g1', name: 'Pressure', max: 100, softMax: true, showPeak: true }], thresholds: [{ from: 0, status: 'success' }, { from: 80, status: 'error', label: 'Trip' }] }, { width: 300, height: 260 });
         await js(`${gw('ga1')}.setHistory(${JSON.stringify(hist60((i) => (i === 30 ? 130 : 50 + i / 2)))}, { list: "gauges", id: "g1" })`); await settle();
@@ -2443,6 +2462,31 @@ withHarness({
         assert.ok(await painted('ch1') > 3000, 'columns, axes and labels are drawn');
         await mount('ch2', COL, { rows: [{ t: 'a', p: 1, q: 2 }, { t: 'b', p: 3, q: 4 }], xField: 't', yField: 'p, q' }, { width: 300, height: 200 });
         assert.deepStrictEqual(await js(`${cw('ch2')}.seriesList().map(function (s) { return s.name; })`), ['p', 'q']);
+    });
+
+    await ok('Column data (feedData, the Column data node): Replace / Append with the fields typed, a category sent again gets the new value in place, long rows make new series, each problem warned once', async () => {
+        await mount('ch-data', COL, { series: [{ id: 'e', name: 'Energy' }, { id: 'w', name: 'Water' }] }, { width: 500, height: 260 });
+        const view = () => js(`(function () { var w = ${cw('ch-data')}, a = w._align(); return JSON.stringify({ cats: a.cats, series: w.seriesList().map(function (s) { var c = w._col(s); return [s.name, c ? Array.from(c).map(function (v) { return v === v ? v : null; }) : null]; }) }); })()`).then(JSON.parse);
+        const feed = (o) => js(`JSON.stringify(${cw('ch-data')}.feedData(${JSON.stringify(o)}))`).then(JSON.parse);
+        const wide = { time: 'floor', fields: { e: 'kwh', w: 'm3' } };
+        let r = await feed(Object.assign({ mode: 'replace', data: [{ floor: 'F1', kwh: 12, m3: 3 }, { floor: 'F2', kwh: 18, m3: 5 }, { floor: 'F3', kwh: 9 }] }, wide));
+        assert.deepStrictEqual(r, { points: 3, filled: ['Energy', 'Water'], skipped: [{ key: 'Water', why: 'its field is not in the point' }] });
+        assert.deepStrictEqual(await view(), { cats: ['F1', 'F2', 'F3'], series: [['Energy', [12, 18, 9]], ['Water', [3, 5, null]]] });
+        await feed(Object.assign({ data: { floor: 'F2', kwh: 30, m3: 6 } }, wide));
+        await feed(Object.assign({ data: { floor: 'F4', kwh: 1, m3: 1 } }, wide));
+        assert.deepStrictEqual(await view(), { cats: ['F1', 'F2', 'F3', 'F4'], series: [['Energy', [12, 30, 9, 1]], ['Water', [3, 6, null, 1]]] }, 'Append: F2 replaced in place (not added up), F4 last');
+        r = await feed({ mode: 'replace', layout: 'long', time: 'floor', seriesField: 'reason', valueField: 'minutes', data: [{ floor: 'F1', reason: 'Energy', minutes: 12 }, { floor: 'F1', reason: 'Jam', minutes: 5 }, { floor: 'F2', reason: 'Energy', minutes: 8 }] });
+        assert.deepStrictEqual(r.filled, ['Energy', 'Jam']);
+        assert.deepStrictEqual(await view(), { cats: ['F1', 'F2'], series: [['Energy', [12, 8]], ['Water', null], ['Jam', [5, null]]] }, 'long rows: a series by name, Jam new');
+        await feed({ layout: 'long', time: 'floor', data: [] }); await feed({ layout: 'long', time: 'floor', data: [] });
+        await feed({ data: 7 });
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-column-chart").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.xLabel, def.data.rows, def.data.action], ['points', 'Category (X)', true, 'feedData']);
+        await js(`${cw('ch-data')}.hideSeries({ series: "Jam" })`);
+        assert.ok(await js(`${cw('ch-data')}._hidden.has("Jam")`), 'Hide a series by its name (the Column actions node)');
+        const mine = logs.filter((l) => /\[nexa-ui-column-chart\] Column data/.test(l));
+        assert.strictEqual(mine.length, 3, 'the missing Water field, the long rows without fields (twice: once), the not-a-point: ' + mine.join(' | '));
+        for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
     });
 
     await ok('Column Chart: Logic Set rows / Append rows replace / add; a time x is detected; item actions (Set data, Set a point, Append, Hide, Show, Clear) drive one series; a click fires On Point Click with the series as target', async () => {
