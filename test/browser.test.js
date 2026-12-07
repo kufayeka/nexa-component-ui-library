@@ -19,7 +19,7 @@ async function ok(label, fn) { if (only && !only.test(label)) return; await fn()
 const P = 'nexa-ui-';
 const ALL = ['button', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
     'text', 'heading', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
-    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'data-grid'];
+    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
 withHarness({
@@ -44,7 +44,7 @@ withHarness({
         await settle();
     };
 
-    await ok('all 50 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 51 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
@@ -2765,7 +2765,7 @@ withHarness({
         await js('delete window.__big; 1');
     });
 
-    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar, Heatmap): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
+    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar, Heatmap, Waterfall): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
         const kinds = [['line-chart', { series: [{ id: 's1', name: 'Speed' }] }, 'appendPoints', [{ x: 1727852400000, y: 3 }], { list: 'series', id: 's1' }],
             ['state-timeline', { rows: [{ id: 'r1', name: 'Filler' }] }, 'appendChange', { time: 1727852400000, state: 1 }, { list: 'rows', id: 'r1' }],
             ['column-chart', { series: [{ id: 's1', name: 'Load' }, { id: 's2', name: 'Temp', type: 'line' }] }, 'setData', { A: 3 }, { list: 'series', id: 's1' }],
@@ -2776,7 +2776,8 @@ withHarness({
             ['scatter', {}, 'setRows', [{ x: 1, y: 2 }], null],
             ['radar', {}, 'setRows', [{ series: 'A', x: 1, y: 2, z: 3 }], null],
             ['spc', {}, 'setRows', [{ time: 1727852400000, value: 2 }, { time: 1727852460000, value: 3 }], null],
-            ['heatmap', {}, 'setRows', [{ time: 1727852400000, value: 2 }], null]];
+            ['heatmap', {}, 'setRows', [{ time: 1727852400000, value: 2 }], null],
+            ['waterfall', {}, 'setRows', [{ label: 'A', value: 2 }], null]];
         for (const [id, props, action, payload, target] of kinds) {
             await mount('sd-ed-' + id, id, props, { width: 500, height: 220, design: true });
             await js('new Promise(function (r) { setTimeout(r, 150); })');
@@ -2802,7 +2803,7 @@ withHarness({
         assert.strictEqual(m.xs, 24, 'every hour of the day is a column, even with no reading');
         assert.deepStrictEqual(m.ys, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], 'the week starts on Monday');
         assert.deepStrictEqual(m.cells, { 'Mon 08': [15, 2], 'Tue 09': [50, 1] }, 'averaged per cell; a missing reading is no 0');
-        assert.ok(await painted('hm1') > 1500, 'drawn');
+        await js('NexaTest.wc("hm1").draw(); 1'); assert.ok(await painted('hm1') > 1500, 'drawn');
         // a click on the Monday 08 cell
         const ev = await js(`(function () { var w = NexaTest.wc("hm1"), g = w._grid, pl = w._plotEl(), r = pl.getBoundingClientRect(); w._click({ clientX: r.left + g.x0 + g.cw * 8.5, clientY: r.top + g.y0 + g.ch * 0.5 }); return NexaTest.item("hm1").events.filter(function (e) { return e[0] === "cellClick"; }).map(function (e) { return e[1]; }); })()`);
         assert.deepStrictEqual(ev, [{ x: '08', y: 'Mon', value: 15, count: 2 }]);
@@ -2819,6 +2820,21 @@ withHarness({
         assert.strictEqual(await js('NexaTest.wc("hm3").exportData({ format: "csv" })'), 2, 'export: a row per machine');
         const d = await js(`NEXA.getComponent("${P}heatmap").logic.data`);
         assert.deepStrictEqual([d.shape, d.action, d.appendAction, d.fields], ['rows', 'setRows', 'appendRows', ['timeField', 'xField', 'yField', 'valueField']]);
+    });
+
+    await ok('Waterfall: start, steps up / down from the running value, a subtotal, the total added; a step with no number left out; colours (Down is good); On Bar Click; export', async () => {
+        await mount('wf1', 'waterfall', { labelField: 'k', valueField: 'v', totalField: 'sub' }, { width: 600, height: 300 });
+        await js(`NexaTest.wc("wf1").setRows(${JSON.stringify([{ k: 'Planned', v: 480 }, { k: 'Breakdown', v: -42 }, { k: 'Bad', v: 'n/a' }, { k: 'Run', sub: true }, { k: 'Bonus', v: 10 }])}); 1`); await settle();
+        const b = await js('NexaTest.wc("wf1")._bars().map(function (b) { return [b.label, b.kind, b.from, b.to]; })');
+        assert.deepStrictEqual(b, [['Planned', 'start', 0, 480], ['Breakdown', 'down', 480, 438], ['Run', 'total', 0, 438], ['Bonus', 'up', 438, 448], ['Total', 'total', 0, 448]]);
+        await js('NexaTest.wc("wf1").draw(); 1'); assert.ok(await painted('wf1') > 1500, 'drawn');
+        const col = await js('(function () { var w = NexaTest.wc("wf1"), bs = w._bars(); var a = [w._colorOf(bs[1]) === w.statusColor("error"), w._colorOf(bs[3]) === w.statusColor("success")]; w.p.lowerBetter = true; a.push(w._colorOf(bs[1]) === w.statusColor("success")); w.p.lowerBetter = false; return a; })()');
+        assert.deepStrictEqual(col, [true, true, true], 'down red, up green; Down is good turns them round');
+        const ev = await js(`(function () { var w = NexaTest.wc("wf1"); w.draw(); var bx = w._boxes[1], pl = w._plotEl(), r = pl.getBoundingClientRect(); w._click({ clientX: r.left + bx.x + bx.w / 2, clientY: r.top + bx.y + bx.h / 2 }); return NexaTest.item("wf1").events.filter(function (e) { return e[0] === "barClick"; }).map(function (e) { return e[1]; }); })()`);
+        assert.deepStrictEqual(ev, [{ label: 'Breakdown', value: -42, running: 438, kind: 'down' }]);
+        assert.strictEqual(await js('NexaTest.wc("wf1").exportData({ format: "csv" })'), 5, 'export: a row per bar, the total too');
+        const d = await js(`NEXA.getComponent("${P}waterfall").logic.data`);
+        assert.deepStrictEqual([d.shape, d.action, d.appendAction, d.fields], ['rows', 'setRows', '', ['labelField', 'valueField', 'totalField']]);
     });
 
     await ok('Column Chart: the inspector is a Power BI style format pane: its cards in order, series as a list of items', async () => {

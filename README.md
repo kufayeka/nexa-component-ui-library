@@ -480,6 +480,17 @@ When something is high or low: energy per hour of each weekday, OEE per machine 
 - **From Logic:** the Heatmap data node: the rows, with Time / Value (or Across / Down / Value) typed in the node; **Replace** (a new picture) or **Append** (live readings; the oldest go past **Rows kept**, 100 000). Actions: **Set rows**, **Append rows**, **Clear**, **Export**. **On Cell Click** `{ x, y, value, count }`.
 - Tooltip (the cell, what it shows, how many rows), export CSV / Excel (a row per Y, a column per X) / PNG, sample data in the editor (an office's week).
 
+### Waterfall (`nexa-ui-waterfall`)
+
+Where a total goes, step by step: OEE 100 % minus breakdowns, setup, minor stops, speed and quality = 62 %; a budget and what ate it.
+
+- **Rows in the order of the story** (never sorted): `[{ "label": "Planned", "value": 480 }, { "label": "Breakdowns", "value": -42 }, …]`. The **first row is the start** (a bar from 0; off: every row a step from 0); each next row goes **up** (a plus) or **down** (a minus) from where the last one ended. A step with no number is left out, not drawn as 0.
+- **Subtotals:** a Subtotal field (optional); a row whose field is yes (`true`, `1`, `"yes"`) is drawn from 0 to the running value (Run time between the losses). **A total at the end** (its label: Total) is added by the chart.
+- **Colours from the theme:** up = Good, down = Alarm, start and totals = the first chart colour, or your own; **Down is good** turns them round (costs, scrap). Lines between the bars, bar width, corners, columns or bars across.
+- **On each bar:** its value (`+12`, `−8`), its % of the start, both (on two lines when the step is narrow), or nothing; unit, decimals. Value axis, grid lines, From / To.
+- **From Logic:** the Waterfall data node: the rows with Label / Value / Subtotal typed in the node (Replace: a waterfall is one story). Actions: **Set rows**, **Clear**, **Export**. **On Bar Click** `{ label, value, running, kind }` (kind: start / up / down / total).
+- Tooltip (the step, its value and %, where the total stands after it), export CSV / Excel (Step, Kind, Value, After it) / PNG, sample data in the editor (OEE losses).
+
 ### SPC / Control Chart (`nexa-ui-spc`)
 
 Is the process stable (in control), and is it capable? Measurements or counts from rows (a query) or a live tag.

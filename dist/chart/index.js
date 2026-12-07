@@ -13,3 +13,4 @@ import "./area.js";
 import "./kpi.js";
 import "./histogram.js";
 import "./heatmap.js";
+import "./waterfall.js";
