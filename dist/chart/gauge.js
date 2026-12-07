@@ -18,6 +18,14 @@ import { exportProps } from "./props.js";
 import { ReadoutElement, STATUSES, readoutFields, scaleFields, itemsProp, stepsProp, scaleTicks, opt, numOr } from "./readout.js";
 import { fmtDuration } from "./state.js";
 
+/** A field of the message by its name, a dotted path too ("boiler.pv"); undefined when it is not there. */
+function fieldOf(obj, path) {
+    if (Object.prototype.hasOwnProperty.call(obj, path)) return obj[path];
+    let v = obj;
+    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
+    return v;
+}
+
 const DEG = Math.PI / 180;
 const GAUGE_FIELDS = Object.assign({}, readoutFields("gauge"), scaleFields());
 
@@ -101,7 +109,22 @@ export const gauge = defineUI({
 
     parts: { chart: part("Chart container", "chart") },
     events: {},
+    // Its Logic: ONE data node ("Gauge data", setData below): the value of each dial, and its setpoint when the message has one, each
+    // read from the field the person typed; its settings (the inspector); its commands (Clear, Export); its events, per dial.
+    logic: {
+        data: {
+            action: "setData", label: "Gauge data", shape: "values",
+            example: { pv1: 4.2, sp1: 5, pv2: 71 },
+            help: "An object { pv1, sp1, … }: each message sets the value shown now. Type the field of each dial's value, and of its setpoint if the message has one."
+        },
+        actions: ["clearAll", "exportData"]
+    },
+
     actions: {
+        setData: {
+            label: "Set data", help: "What the Gauge data node sends: { data, fields: { gaugeId: field }, setpoints: { gaugeId: field } }. data = one object.",
+            example: "{ \"data\": { \"pv1\": 4.2, \"sp1\": 5 }, \"fields\": { \"g1\": \"pv1\" }, \"setpoints\": { \"g1\": \"sp1\" } }"
+        },
         clearAll: { label: "Clear every gauge" },
         exportData: { label: "Export (download)", params: { format: "string" }, example: "{ \"format\": \"xlsx\" }  (csv | xlsx | png)" }
     },
@@ -118,6 +141,65 @@ export const gauge = defineUI({
         get itemsKey() { return "gauges"; }
         get itemFields() { return GAUGE_FIELDS; }
         get clickEvent() { return "gaugeClick"; }
+
+        /**
+         * The Gauge data node's message (logic.data, shape "values"). `o.data` is one object; each dial's value is read from the field the
+         * person typed (`o.fields[gaugeId]`; a dial never given one reads its own name; "" = the dial is not fed), and its setpoint from
+         * `o.setpoints[gaugeId]` when one is typed (it replaces the inspector's setpoint until the page reloads).
+         * -> { set: [dial names], setpoints: n, skipped: [{ key, why }] }; each kind of problem is warned once in the browser console.
+         */
+        setData(o) {
+            o = o || {};
+            const out = { set: [], setpoints: 0, skipped: [] };
+            const data = o.data;
+            if (!data || typeof data !== "object" || Array.isArray(data)) {
+                out.skipped.push({ key: "", why: "not an object: " + JSON.stringify(data === undefined ? null : data) });
+                this._warnOnce("shape", "Gauge data: the values are an object { pv1, sp1, … }; the message had " + JSON.stringify(data === undefined ? null : data) + " at the path the node reads.");
+                return out;
+            }
+            const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+            const setpoints = o.setpoints && typeof o.setpoints === "object" ? o.setpoints : {};
+            const now = Date.now();
+            if (!this._sp) this._sp = new Map();
+            for (const t of super.itemList()) {
+                const name = t.name || t.id;
+                const typed = fields[t.id] !== undefined;
+                const f = typed ? String(fields[t.id]).trim() : String(name || "");
+                if (f) {
+                    const raw = fieldOf(data, f);
+                    // a typed field the message lacks is a slip worth saying; a dial that only reads its own name is just not in this message
+                    if (raw === undefined) { if (typed) out.skipped.push({ key: name, why: "its field " + f + " is not in the message" }); }
+                    else {
+                        const v = typeof raw === "number" ? raw : raw === "" || raw === null ? NaN : Number(raw);
+                        if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "not a number: " + JSON.stringify(raw) });
+                        else if (this._add(t, this._state(t), [{ x: now, y: v }])) out.set.push(name);
+                    }
+                }
+                const sf = setpoints[t.id] !== undefined ? String(setpoints[t.id]).trim() : "";
+                if (sf) {
+                    const raw = fieldOf(data, sf);
+                    const v = raw === undefined || raw === "" || raw === null ? NaN : Number(raw);
+                    if (raw === undefined) out.skipped.push({ key: name, why: "its setpoint field " + sf + " is not in the message" });
+                    else if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "setpoint not a number: " + JSON.stringify(raw) });
+                    else { this._sp.set(t._key, v); out.setpoints++; }
+                }
+            }
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.key + x.why.split(":")[0]).join("|"), "Gauge data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            this.scheduleDraw();
+            this.requestUpdate();
+            return out;
+        }
+
+        // the dials as the inspector has them, with a setpoint a message gave in place of the inspector's (until the page reloads)
+        itemList() {
+            const list = super.itemList();
+            if (!this._sp || !this._sp.size) return list;
+            return list.map((t) => (this._sp.has(t._key) ? Object.assign({}, t, { setpoint: this._sp.get(t._key) }) : t));
+        }
+
+        clearAll() { if (this._sp) this._sp.clear(); super.clearAll(); }
+
+        _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-gauge] " + text); }
 
         _drawInto(ctx, w, h) {
             this._fresh(ctx, w, h);

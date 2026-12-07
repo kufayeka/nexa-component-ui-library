@@ -2005,6 +2005,27 @@ withHarness({
     const gw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
     const hist60 = (f) => { const now = Date.now(); return Array.from({ length: 60 }, (_, i) => ({ x: now - (60 - i) * 60000 + 30000, y: f(i) })); };
 
+    await ok('Gauge data (setData, the Gauge data node): each dial\'s value and setpoint from the fields typed, a dial never given a field reads its name, the setpoint replaces the inspector\'s, each problem warned once', async () => {
+        await mount('ga-data', 'gauge', { gauges: [{ id: 'g1', name: 'Pressure', max: 10, setpoint: 3 }, { id: 'g2', name: 'Temperature', max: 120 }, { id: 'g3', name: 'Flow' }] }, { width: 600, height: 260 });
+        const now = () => js(`(function () { var w = ${gw('ga-data')}; return JSON.stringify(w.itemList().map(function (t) { var b = w._state(t).buf; return [t.name, b.count ? b.getY(b.count - 1) : null, Number(t.setpoint) || null]; })); })()`).then(JSON.parse);
+        let r = JSON.parse(await js(`JSON.stringify(${gw('ga-data')}.setData({ data: { pv1: 4.2, sp1: "5", boiler: { t: 71 } }, fields: { g1: "pv1", g2: "boiler.t", g3: "" }, setpoints: { g1: "sp1" } }))`));
+        assert.deepStrictEqual(r, { set: ['Pressure', 'Temperature'], setpoints: 1, skipped: [] });
+        assert.deepStrictEqual(await now(), [['Pressure', 4.2, 5], ['Temperature', 71, null], ['Flow', null, null]], 'values, a dotted path, the setpoint from the message, a dial set to "" not fed');
+        r = JSON.parse(await js(`JSON.stringify(${gw('ga-data')}.setData({ data: { Flow: 12 } }))`));
+        assert.deepStrictEqual(r.set, ['Flow'], 'no fields typed: each dial reads its own name, quietly');
+        assert.deepStrictEqual(r.skipped, []);
+        r = JSON.parse(await js(`JSON.stringify(${gw('ga-data')}.setData({ data: { pv1: "n/a" }, fields: { g1: "pv1", g2: "tmp" }, setpoints: { g1: "sp1" } }))`));
+        assert.deepStrictEqual(r.skipped.map((x) => x.key + ' - ' + x.why), ['Pressure - not a number: "n/a"', 'Pressure - its setpoint field sp1 is not in the message', 'Temperature - its field tmp is not in the message']);
+        await js(`${gw('ga-data')}.setData({ data: 42 })`); await js(`${gw('ga-data')}.setData({ data: 42 })`);
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-gauge").logic)`));
+        assert.strictEqual(def.data.shape, 'values'); assert.deepStrictEqual(def.actions, ['clearAll', 'exportData']);
+        await js(`${gw('ga-data')}.clearAll()`);
+        assert.deepStrictEqual((await now())[0], ['Pressure', null, 3], 'Clear: the values gone, the inspector\'s setpoint back');
+        const mine = logs.filter((l) => /\[nexa-ui-gauge\] Gauge data/.test(l));
+        assert.strictEqual(mine.length, 2, 'the bad message once, the not-an-object once: ' + mine.join(' | '));
+        for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
+    });
+
     await ok('Gauge: the arc (any sweep; a ring from the top), the value on its scale, a soft max, the steps as zones, the ticks (automatic, a step, a list), the peak over the window', async () => {
         await mount('ga1', 'gauge', { gauges: [{ id: 'g1', name: 'Pressure', max: 100, softMax: true, showPeak: true }], thresholds: [{ from: 0, status: 'success' }, { from: 80, status: 'error', label: 'Trip' }] }, { width: 300, height: 260 });
         await js(`${gw('ga1')}.setHistory(${JSON.stringify(hist60((i) => (i === 30 ? 130 : 50 + i / 2)))}, { list: "gauges", id: "g1" })`); await settle();

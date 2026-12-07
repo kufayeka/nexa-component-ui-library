@@ -482,6 +482,10 @@ How two variables move together and where the process window is: oven temperatur
 
 ### Gauge (`nexa-ui-gauge`)
 
+**From Logic** (select the Gauge; the palette lists its nodes):
+- **Gauge data** (blue): **The values are in** (`msg.payload`, one object), then per dial the field of its **Value** (`pv1`) and, if the message has one, of its **Setpoint** (`sp1`; empty = the setpoint set in the inspector). A dotted path (`boiler.pv`) works; a dial left empty gets no value; a dial never given a field reads its own name. **Try it** draws the real Gauge: "2 of 2 dials set · 1 setpoint", or what is wrong. Each kind of problem is warned once in the browser console.
+- **Gauge settings** (purple): its inspector; **Gauge actions** (grey): Clear every gauge, Export; **Events** per dial: On Click, On State Change, On Stale, On Resume.
+
 A dial per value (pressure, temperature, speed, load), several side by side. A **gauge** is an item of the shared value model, the same as a KPI tile (a Logic target: **Set value**, **Set history**, **Clear**; **On Gauge Click**, **On State Change**, **On Stale** / **On Resume**; a live tag; the figure over a window; value texts; a delta; a target, a setpoint, a normal band; threshold steps; stale), plus its **scale**: min / max, each **soft** (it grows with the data to a round number), and **the ghost**: the lowest .. highest over the window, faint on the track (the peak the value now hides).
 
 - **The dial:** any sweep (180° a half circle, 240° / 270° a classic dial, 360° a ring starting at the top), the track's thickness and colour, rounded ends.
