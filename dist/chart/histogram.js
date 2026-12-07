@@ -11,7 +11,7 @@
 //   - Export to CSV, real Excel (.xlsx) with Statistics sheet, and 2× sharp PNG snapshot
 import { html, css, evaluateExpression } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, defineUI } from "../core.js";
-import { chartCommon, opt, NOTATIONS, DECIMALS, notationOf, numOr, niceNum } from "./core.js";
+import { fieldOf, chartCommon, opt, NOTATIONS, DECIMALS, notationOf, numOr, niceNum } from "./core.js";
 import { xlsxBlob } from "./export.js";
 import { ChartElement } from "./core.js";
 import { exportProps } from "./props.js";
@@ -796,6 +796,63 @@ export class HistogramElement extends ChartElement {
         this.requestUpdate();
     }
 
+    /**
+     * The Histogram data node's message (logic.data, shape "points" without an X: only values). `o.data` is one measurement (an
+     * object, or a bare number for the first series) or a list of them. Each series reads the field the person typed
+     * (`o.fields[seriesId]`; a series never given one reads its own name; "" = not fed). A list of bare numbers goes to the first series.
+     *   mode "append": the values are added to each series' window (its Points kept); an out-of-spec value fires On Out Of Spec.
+     *   mode "replace": each series' values are swapped for these; the series they do not feed are emptied.
+     * -> { points, filled: [series names], skipped: [{ key, why }] }; each kind of problem is warned once in the browser console.
+     */
+    feedData(o) {
+        o = o || {};
+        const out = { points: 0, filled: [], skipped: [] };
+        const raw = o.data;
+        const list = Array.isArray(raw) ? raw : raw !== undefined && raw !== null && raw !== "" ? [raw] : null;
+        if (!list) {
+            out.skipped.push({ key: "", why: "no data in the message" });
+            this._warnOnce("shape", "Histogram data: a measurement is a number or an object { d1, … }; the message had nothing at the path the node reads.");
+            return out;
+        }
+        const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+        const replace = o.mode === "replace";
+        const series = this.seriesList();
+        const got = new Map(series.map((s) => [s._key, []]));
+        const missing = new Set();
+        for (const pt of list) {
+            if (typeof pt === "number" || typeof pt === "string") {
+                const v = Number(pt);
+                if (Number.isFinite(v) && series[0]) { got.get(series[0]._key).push(v); out.points++; }
+                continue;
+            }
+            if (!pt || typeof pt !== "object") continue;
+            out.points++;
+            for (const s of series) {
+                const typed = fields[s.id] !== undefined;
+                const f = typed ? String(fields[s.id]).trim() : String(s.name || s.id || "");
+                if (!f) continue;
+                const v = fieldOf(pt, f);
+                if (v === undefined) { if (typed) missing.add(s.name || s.id); continue; }
+                const n = typeof v === "number" ? v : v === "" || v === null ? NaN : Number(v);
+                if (Number.isFinite(n)) got.get(s._key).push(n);
+            }
+        }
+        missing.forEach((n) => out.skipped.push({ key: n, why: "its field is not in the measurement" }));
+        this._binnedData = null;
+        for (const s of series) {
+            const vals = got.get(s._key);
+            if (replace) this._seriesState(s).data = vals.slice();
+            else for (const v of vals) this.appendValue({ value: v, seriesId: s.id });
+            if (vals.length) out.filled.push(s.name || s.id);
+        }
+        if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.key).join("|"), "Histogram data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+        this.scheduleDraw();
+        this.requestUpdate();
+        return out;
+    }
+
+    _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-histogram] " + text); }
+
     setBinnedData(bins) {
         if (!Array.isArray(bins)) return;
         this._binnedData = {
@@ -837,7 +894,8 @@ export class HistogramElement extends ChartElement {
 
     // ---- Export CSV / Excel / PNG ----------------------------------------------------------
     exportData(format) {
-        const fmt = (format || "csv").toLowerCase();
+        // a format, or the Actions node's parameters { format }
+        const fmt = String((format && typeof format === "object" ? format.format : format) || "csv").toLowerCase();
         if (fmt === "png") {
             const cv = this.renderRoot.querySelector("canvas");
             if (!cv) return;
@@ -1002,8 +1060,9 @@ defineUI({
 
         // Multi-Series
         series: {
-            type: "list", group: "Series", label: "Series", target: true,
-            noun: "series", fields: SERIES_FIELDS, default: []
+            type: "list", group: "Series", label: "Series", noun: "series", default: [],
+            // each series is a Logic target of its own (the SDK reads the item's fields and target from item:)
+            item: { fields: SERIES_FIELDS, noun: "series", target: true }
         },
 
         legend: {
@@ -1019,7 +1078,20 @@ defineUI({
         outOfSpec: { label: "On Out of Spec", desc: "Fires when a data value or clicked bin violates LSL or USL tolerances." }
     },
 
+    // Its Logic: ONE data node ("Histogram data"): measurements, Append (to each series' window) or Replace, each series' value typed
+    // there (Diameter <- "d1"); its settings; its commands (Histogram actions).
+    logic: {
+        data: {
+            action: "feedData", label: "Histogram data", shape: "points", noX: true,
+            example: { d1: 10.02 },
+            help: "Append: one measurement { d1, … } (or a bare number). Replace: a list of them; each series' values are swapped."
+        },
+        actions: ["clear", "setLimits", "exportData"]
+    },
+
     actions: {
+        feedData: { label: "Feed data", desc: "What the Histogram data node sends: { data, mode, fields: { seriesId: field } }." },
+        exportData: { label: "Export (download)", params: { format: "string" }, example: "{ \"format\": \"xlsx\" }  (csv | xlsx | png)" },
         setData: { label: "Set data", desc: "Replaces histogram raw data with array of numbers [23.1, 24.5, ...]." },
         appendValue: { label: "Append value", desc: "Appends single value to sliding buffer { value, seriesId }." },
         setBinnedData: { label: "Set binned data", desc: "Replaces bins with pre-calculated [{ binStart, binEnd, count }]." },

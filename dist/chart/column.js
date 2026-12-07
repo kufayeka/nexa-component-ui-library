@@ -16,7 +16,7 @@
 // TimeChartElement's.
 import { html, css, formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, part, defineUI } from "../core.js";
-import { chartCommon, opt, NOTATIONS, DECIMALS, DASHES, numOr } from "./core.js";
+import { fieldOf, chartCommon, opt, NOTATIONS, DECIMALS, DASHES, numOr } from "./core.js";
 import { xlsxBlob } from "./export.js";
 import { buildFrame, detectXType, toMs } from "./rows.js";
 import { stackColumns, niceTicks, logTicks, extent } from "./stack.js";
@@ -25,13 +25,6 @@ import { TimeSeriesRingBuffer, lowerBoundRing, upperBoundRing, M4Decimator } fro
 import { TimeChartElement } from "./time-chart.js";
 import { timeProps, refreshProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
 import { legendProps, legendTemplate, legendPlace, fillLegend, placeInsideLegend } from "./legend.js";
-/** A field of a point by its name, a dotted path too ("meter.kwh"); undefined when it is not there (as the Line Chart reads it). */
-function fieldOf(pt, path) {
-    if (Object.prototype.hasOwnProperty.call(pt, path)) return pt[path];
-    let v = pt;
-    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
-    return v;
-}
 import { valueOrNaN, gapSpec, splitRuns, bridgesOf, missingProps, missingFields } from "./gaps.js";
 
 const TYPES = [["column", "Column (a bar when horizontal)"], ["line", "Line"], ["target", "Target marker (a plan per category)"]];

@@ -97,6 +97,19 @@ export const radar = defineUI({
         pointClick: { label: "On Point Click", payload: { series: "string", axis: "string", value: "number", percent: "number", target: "number", short: "boolean" }, help: "A click near an axis: the series and its value there (drill down to that line, that measure)." },
         seriesToggle: { label: "On Series Toggle", payload: { name: "string", visible: "boolean" } }
     },
+    // Its Logic: ONE data node ("Radar data"): the rows (Replace: a radar is a picture of now), with the chart's own Data fields typed
+    // there (Series <- "line"; long rows: Axis <- "kpi", Value <- "pct"); its settings; its commands (Radar actions).
+    logic: {
+        data: {
+            action: "setRows", label: "Radar data", shape: "rows",
+            fields: ["seriesField", "axisField", "valueField"],
+            example: [{ series: "L11", OEE: 82, Quality: 97, Availability: 88 }, { series: "L12", OEE: 76, Quality: 99, Availability: 81 }],
+            help: "Wide rows: a series per row [{ line, OEE, Quality }, …]; long rows (Shape: long): [{ line, kpi, pct }, …]."
+        },
+        dataProps: ["rows"],
+        actions: ["removeSeries", "clearAll", "exportData"]
+    },
+
     actions: {
         setRows: { label: "Set rows", example: "[{ \"series\": \"L11\", \"OEE\": 82, \"Quality\": 97 }]" },
         setSeries: { label: "Set series", params: { name: "string", values: "object" }, example: "{ \"name\": \"Shift A\", \"values\": { \"OEE\": 82, \"Quality\": 97 } }" },

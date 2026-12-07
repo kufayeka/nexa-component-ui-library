@@ -77,7 +77,21 @@ export const barGauge = defineUI({
 
     parts: { chart: part("Chart container", "chart") },
     events: {},
+    // Its Logic, as the Gauge's and the KPI's: ONE data node ("Bar Gauge data", setData on ReadoutElement): the value of each bar and
+    // its setpoint when the message has one, each read from the field the person typed; its settings; its commands (Clear, Export).
+    logic: {
+        data: {
+            action: "setData", label: "Bar Gauge data", shape: "values",
+            example: { tank1: 72, tank2: 35, sp: 80 },
+            help: "An object { tank1, tank2, … }: each message sets the value shown now. Type the field of each bar's value, and of its setpoint if the message has one."
+        },
+        actions: ["clearAll", "exportData"]
+    },
     actions: {
+        setData: {
+            label: "Set data", help: "What the Bar Gauge data node sends: { data, fields: { barId: field }, setpoints: { barId: field } }. data = one object.",
+            example: "{ \"data\": { \"tank1\": 72 }, \"fields\": { \"b1\": \"tank1\" } }"
+        },
         clearAll: { label: "Clear every bar" },
         exportData: { label: "Export (download)", params: { format: "string" }, example: "{ \"format\": \"xlsx\" }  (csv | xlsx | png)" }
     },
@@ -94,6 +108,9 @@ export const barGauge = defineUI({
         get itemsKey() { return "bars"; }
         get itemFields() { return BAR_FIELDS; }
         get clickEvent() { return "barClick"; }
+        // the Bar Gauge data node (setData: ReadoutElement, a values chart): its name in the console
+        get dataLabel() { return "Bar Gauge data"; }
+        get logTag() { return "nexa-ui-bar-gauge"; }
 
         // the bars drawn: visible, in the order chosen, the top N
         _ordered() {

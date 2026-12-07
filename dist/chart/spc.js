@@ -103,6 +103,19 @@ export const spc = defineUI({
         violation: { label: "On Violation", payload: { key: "string", time: "number", phase: "string", value: "number", chart: "string", rules: "array" }, help: "A NEW point breaks a rule (not the ones already there when the chart loaded): an alarm, an andon, a mail." },
         noteClick: { label: "On Note Click", payload: { key: "string", time: "number", text: "string", note: "object" } }
     },
+    // Its Logic: ONE data node ("SPC data"): Replace (Set rows: the history) or Append (Append rows: a new sample), with the chart's
+    // own Data fields typed there (Value <- "diameter", Time <- "ts"); its settings; its commands (SPC actions).
+    logic: {
+        data: {
+            action: "setRows", appendAction: "appendRows", label: "SPC data", shape: "rows",
+            fields: ["valueField", "countField", "sizeField", "timeField", "idField", "subgroupField", "phaseField", "excludeField"],
+            example: [{ time: "2026-12-07T08:00:00", value: 10.02 }, { time: "2026-12-07T08:05:00", value: 9.98 }, { time: "2026-12-07T08:10:00", value: 10.05 }],
+            help: "Rows [{ ts, diameter }, …] (a measurement per row) or, for counts, [{ ts, defects, n }, …]."
+        },
+        dataProps: ["rows"],
+        actions: ["resetZoom", "clearAll", "exportData"]
+    },
+
     actions: {
         setRows: { label: "Set rows", example: "[{ \"time\": …, \"value\": 10.02 }, …]" },
         appendRows: { label: "Append rows", example: "{ \"time\": …, \"value\": 10.02 }  or  [ … ]" },

@@ -111,6 +111,19 @@ export const scatter = defineUI({
         pointClick: { label: "On Point Click", payload: { x: "number", y: "number", group: "string", label: "string", index: "number", row: "object" }, help: "A click on a point: its row (drill down to the batch)." },
         select: { label: "On Select", payload: { count: "number", x0: "number", x1: "number", y0: "number", y1: "number", rows: "array" }, help: "Shift + drag a box: EVERY row inside it (not only the ones drawn), the first 1 000 in rows." }
     },
+    // Its Logic: ONE data node ("Scatter data"): Replace (Set rows) or Append (Append rows: a new measurement), with the chart's own
+    // Data fields typed there (X <- "temp", Y <- "reject"); its settings; its commands (Scatter actions).
+    logic: {
+        data: {
+            action: "setRows", appendAction: "appendRows", label: "Scatter data", shape: "rows",
+            fields: ["xField", "yField", "groupField", "sizeField", "colorField", "labelField", "timeField"],
+            example: [{ x: 182, y: 1.2 }, { x: 186, y: 1.6 }, { x: 179, y: 0.9 }],
+            help: "Rows [{ temp, reject, machine }, …]: a point per row."
+        },
+        dataProps: ["rows"],
+        actions: ["setWindow", "resetZoom", "clearAll", "exportData"]
+    },
+
     actions: {
         setRows: { label: "Set rows", example: "[{ \"x\": 182, \"y\": 1.2, \"group\": \"Oven 1\" }, …]" },
         appendRows: { label: "Append rows", example: "{ \"x\": 183, \"y\": 1.4 }  or  [ … ]" },

@@ -98,6 +98,19 @@ export const pareto = defineUI({
     events: {
         barClick: { label: "On Bar Click", payload: { name: "string", value: "number", percent: "number", cumulative: "number", rank: "number", group: "string" }, help: "A click on a bar: drill down to that cause (its events, its trend)." }
     },
+    // Its Logic: ONE data node ("Pareto data"): Replace (Set rows: a query's result) or Append (Append rows: one more event), with the
+    // chart's own Data fields typed there (Category <- "reason", Value <- "minutes"); its settings; its commands (Pareto actions).
+    logic: {
+        data: {
+            action: "setRows", appendAction: "appendRows", label: "Pareto data", shape: "rows",
+            fields: ["catField", "valueField", "timeField", "stackField", "groupField"],
+            example: [{ name: "Jam", value: 42 }, { name: "Setup", value: 25 }, { name: "No material", value: 12 }],
+            help: "Rows from a query [{ reason, minutes }, …] or an event log (one row per event: leave Value empty to count the rows)."
+        },
+        dataProps: ["rows"],
+        actions: ["setWindow", "clearAll", "exportData"]
+    },
+
     actions: {
         setRows: { label: "Set rows", help: "Replaces the rows.", example: "[{ \"name\": \"Jam\", \"value\": 42 }, …]" },
         appendRows: { label: "Append rows", help: "Adds rows (a new event of the log).", example: "{ \"time\": 1727852400000, \"name\": \"Scratch\" }" },

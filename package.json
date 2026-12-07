@@ -11,7 +11,8 @@
     "test:charts": "node test/chart-pure.test.js && node test/browser.test.js --only \"Chart|Timeline|Print|Colours|Histogram|Gauge|KPI|Pie|Pareto|Scatter|SPC|Radar|Sample data|all 4. components|Gestures|JavaScript errors\"",
     "lint": "node -e \"process.exit(require('@kufayeka/node-red-nexa-dashboard/sdk/lint-plugin').cli('.'))\"",
     "screenshots": "node screenshots/scripts/all.js",
-    "test:grid": "node test/data-grid-pure.test.js && node test/data-grid-browser.test.js"
+    "test:grid": "node test/data-grid-pure.test.js && node test/data-grid-browser.test.js",
+    "test:chart-data": "node test/chart-data-e2e.test.js"
   },
   "node-red": {
     "version": ">=4.0.0",

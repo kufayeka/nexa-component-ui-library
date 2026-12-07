@@ -20,7 +20,7 @@
 // value and a row gone stale are hatched.
 import { html, formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, part, defineUI } from "../core.js";
-import { chartCommon, opt, numOr } from "./core.js";
+import { fieldOf, chartCommon, opt, numOr } from "./core.js";
 import { timeOf, parts, pad2, clock } from "./time.js";
 import { xlsxBlob } from "./export.js";
 import { TimeChartElement } from "./time-chart.js";
@@ -234,8 +234,24 @@ export const stateTimeline = defineUI({
         hover: { label: "On Hover", payload: { time: "number", row: "string", state: "string" }, help: "The time and the lane under the cursor: share a crosshair with other charts." }
     },
 
+    // Its Logic, as the Line Chart's: ONE data node ("State data", setData) with the time and each row's state typed by the person, or
+    // an event log where each row of the message is one change; its settings (the inspector); its commands (State actions).
+    logic: {
+        data: {
+            action: "setData", label: "State data", shape: "points", rows: "known",
+            example: { ts: "2026-12-07T08:01:00", m1: "RUN", m2: "STOP" },
+            help: "Append: one point { ts, m1, … } (a state per row; only a change is kept). Replace: a list of points, every row's history is swapped for them."
+        },
+        actions: ["clearAll", "clearRow", "showLast", "setRange", "followLive", "exportData", "addAnnotation", "clearAnnotations"]
+    },
+
     actions: {
         ...timeActions(),
+        setData: {
+            label: "Set data", help: "What the State data node sends: { data, mode, time, fields: { rowId: field }, layout: \"wide\" | \"long\", seriesField, valueField }.",
+            example: "{ \"data\": { \"ts\": 1733558460000, \"m1\": \"RUN\" }, \"time\": \"ts\", \"fields\": { \"r1\": \"m1\" } }"
+        },
+        clearRow: { label: "Clear one row", params: { row: "string" }, help: "Empties that row (its name or Id)." },
         clearAll: { label: "Clear every row" }
     },
 
@@ -439,6 +455,83 @@ export const stateTimeline = defineUI({
             this.scheduleDraw();
             this.requestUpdate();
         }
+
+        /**
+         * The State data node's message (logic.data, shape "points", as the Line's). `o.data` is one point (an object) or a list.
+         *   layout "wide" (default): a point holds a state per row; each row reads the field the person typed (`o.fields[rowId]`; a row
+         *     never given one reads its own name; "" = not fed). A PLC's { ts, m1: 1, m2: 0 } every few seconds: only a CHANGE is kept.
+         *   layout "long": each row of the message is ONE change (an event log): its row named in `o.seriesField`, its state in
+         *     `o.valueField`. A name no row has is skipped (rows are made in the inspector).
+         * The time is the field `o.time` (ms, seconds, an ISO text), else now.
+         *   mode "append": changes after (or between: a late one goes in its place) the ones shown; On State Change fires for the newest.
+         *   mode "replace": every row's history is swapped for these changes; the rows they do not feed are emptied too.
+         * -> { points, filled: [row names], skipped: [{ key, why }] }; each kind of problem is warned once in the console.
+         */
+        setData(o) {
+            o = o || {};
+            const out = { points: 0, filled: [], skipped: [] };
+            const raw = o.data;
+            const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : null;
+            if (!list) {
+                out.skipped.push({ key: "", why: raw === undefined || raw === null ? "no data in the message" : "not a point: " + JSON.stringify(raw) });
+                this._warnOnce("shape", "State data: a point is an object { ts, m1, … }; the message had " + (raw === undefined || raw === null ? "nothing" : JSON.stringify(raw)) + " at the path the node reads.");
+                return out;
+            }
+            const replace = o.mode === "replace", long = o.layout === "long";
+            const timeField = typeof o.time === "string" ? o.time.trim() : "";
+            const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+            const sField = String(o.seriesField || "").trim(), vField = String(o.valueField || "").trim();
+            if (long && (!sField || !vField)) {
+                out.skipped.push({ key: "", why: "each row is one value, but the field of the row name or of the state is not typed" });
+                this._warnOnce("long", "State data: " + out.skipped[0].why + ".");
+                return out;
+            }
+            const rows = this.rowList(), now = Date.now();
+            const changes = new Map(rows.map((r) => [r._key, []]));
+            const missing = new Set(), unknown = new Set();
+            let badTime = 0;
+            for (const pt of list) {
+                if (!pt || typeof pt !== "object") continue;
+                let t = now;
+                if (timeField) { t = timeOf(fieldOf(pt, timeField)); if (!Number.isFinite(t)) { badTime++; continue; } }
+                out.points++;
+                if (long) {
+                    const name = fieldOf(pt, sField), v = fieldOf(pt, vField);
+                    const r = name === undefined || name === null ? null : this.findRow(String(name));
+                    if (!r) { unknown.add(String(name)); continue; }
+                    if (v !== undefined) changes.get(r._key).push({ time: t, state: v });
+                    continue;
+                }
+                for (const r of rows) {
+                    const typed = fields[r.id] !== undefined;
+                    const f = typed ? String(fields[r.id]).trim() : String(r.name || r.id || "");
+                    if (!f) continue;
+                    const v = fieldOf(pt, f);
+                    if (v === undefined) { if (typed) missing.add(r.name || r.id); continue; }
+                    changes.get(r._key).push({ time: t, state: v });
+                }
+            }
+            if (badTime) out.skipped.push({ key: timeField, why: badTime + " point" + (badTime === 1 ? "" : "s") + " without a time in " + timeField });
+            missing.forEach((n) => out.skipped.push({ key: n, why: "its field is not in the point" }));
+            unknown.forEach((n) => out.skipped.push({ key: n, why: "no row of that name" }));
+            this._tickClock();
+            for (const r of rows) {
+                const st = this._row(r), chs = changes.get(r._key);
+                if (replace) { st.ch = []; st.demo = false; }
+                if (!chs.length) continue;
+                if (this._addChanges(r, st, this._changesOf(chs), !replace)) out.filled.push(r.name || r.id);
+                st.lastAt = now;
+            }
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.why.replace(/^\d+ points? /, "")).join("|"), "State data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            this.scheduleDraw();
+            this.requestUpdate();
+            return out;
+        }
+
+        _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-state-timeline] " + text); }
+
+        // the State actions node's command: a row by its name or Id
+        clearRow(params) { this.clear(null, params && params.row); }
 
         clearAll() {
             this._tickClock();

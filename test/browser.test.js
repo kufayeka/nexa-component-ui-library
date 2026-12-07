@@ -1472,6 +1472,26 @@ withHarness({
     const H = 3600000;
     const stw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
 
+    await ok('State data (setData, the State data node): a state per row typed by hand (only a change kept), Replace swaps every history, an event log of one change a row, an unknown row skipped', async () => {
+        await mount('st-data', 'state-timeline', Object.assign({ rows: [{ id: 'm1', name: 'Filler' }, { id: 'm2', name: 'Capper' }] }, ST), { width: 700, height: 240 });
+        const T = Date.now() - 3 * H;
+        const hist = () => js(`(function () { var w = ${stw('st-data')}; return JSON.stringify(w.rowList().map(function (r) { return w._row(r).ch.map(function (c) { return String(c.v); }); })); })()`).then(JSON.parse);
+        const feed = (o) => js(`JSON.stringify(${stw('st-data')}.setData(${JSON.stringify(o)}))`).then(JSON.parse);
+        let r = await feed({ mode: 'replace', time: 'ts', fields: { m1: 'a', m2: 'b' }, data: [{ ts: T, a: 1, b: 0 }, { ts: T + 60000, a: 1, b: 1 }, { ts: T + 120000, a: 0, b: 1 }] });
+        assert.deepStrictEqual(r, { points: 3, filled: ['Filler', 'Capper'], skipped: [] });
+        assert.deepStrictEqual(await hist(), [['1', '0'], ['0', '1']], 'a repeated state is not stored again');
+        await feed({ time: 'ts', fields: { m1: 'a', m2: 'b' }, data: { ts: T + 180000, a: 1, b: 1 } });
+        assert.deepStrictEqual(await hist(), [['1', '0', '1'], ['0', '1']], 'Append: Filler changed, Capper the same');
+        r = await feed({ mode: 'replace', layout: 'long', time: 'at', seriesField: 'machine', valueField: 'state', data: [{ at: T, machine: 'Filler', state: 1 }, { at: T + 60000, machine: 'Capper', state: 0 }, { at: T + 90000, machine: 'Labeler', state: 1 }] });
+        assert.deepStrictEqual(r.skipped.map((x) => x.key + ' - ' + x.why), ['Labeler - no row of that name']);
+        assert.deepStrictEqual(await hist(), [['1'], ['0']], 'the event log: a row by name');
+        await js(`${stw('st-data')}.clearRow({ row: "Capper" })`);
+        assert.deepStrictEqual(await hist(), [['1'], []]);
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-state-timeline").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.rows, def.data.rowsNew], ['points', true, false]);
+        for (let i = logs.length - 1; i >= 0; i--) if (/\[nexa-ui-state-timeline\] State data/.test(logs[i])) logs.splice(i, 1);
+    });
+
     await ok('State Timeline: changes and intervals (a gap), states by value / range / unknown, statistics over the time shown', async () => {
         await mount('st-a', 'state-timeline', Object.assign({ rows: [{ id: 'm1', name: 'Filler' }, { id: 'm2', name: 'Capper' }] }, ST), { width: 700, height: 240 });
         const r = await js(`(function () {
@@ -2045,6 +2065,17 @@ withHarness({
         for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
     });
 
+    await ok('Bar Gauge data (setData on the Readout base, as the Gauge and the KPI): each bar\'s value and setpoint from the fields typed', async () => {
+        await mount('bg-data', 'bar-gauge', { bars: [{ id: 'b1', name: 'Tank 1', max: 100 }, { id: 'b2', name: 'Tank 2', max: 100 }] }, { width: 400, height: 200 });
+        const bw = gw('bg-data');
+        const r = JSON.parse(await js(`JSON.stringify(${bw}.setData({ data: { t1: 72, t2: "35", sp: 80 }, fields: { b1: "t1", b2: "t2" }, setpoints: { b1: "sp" } }))`));
+        assert.deepStrictEqual(r, { set: ['Tank 1', 'Tank 2'], setpoints: 1, skipped: [] });
+        const now = JSON.parse(await js(`(function () { var w = ${bw}; return JSON.stringify(w.itemList().map(function (t) { var b = w._state(t).buf; return [b.getY(b.count - 1), Number(t.setpoint) || null]; })); })()`));
+        assert.deepStrictEqual(now, [[72, 80], [35, null]]);
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-bar-gauge").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.label, def.actions], ['values', 'Bar Gauge data', ['clearAll', 'exportData']]);
+    });
+
     await ok('Gauge: the arc (any sweep; a ring from the top), the value on its scale, a soft max, the steps as zones, the ticks (automatic, a step, a list), the peak over the window', async () => {
         await mount('ga1', 'gauge', { gauges: [{ id: 'g1', name: 'Pressure', max: 100, softMax: true, showPeak: true }], thresholds: [{ from: 0, status: 'success' }, { from: 80, status: 'error', label: 'Trip' }] }, { width: 300, height: 260 });
         await js(`${gw('ga1')}.setHistory(${JSON.stringify(hist60((i) => (i === 30 ? 130 : 50 + i / 2)))}, { list: "gauges", id: "g1" })`); await settle();
@@ -2092,6 +2123,25 @@ withHarness({
 
     // ---- Area Chart -------------------------------------------------------------------------
     const acw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
+
+    await ok('Area data (setData, the Area data node, as the Line\'s): Append / Replace, the time and each series\' field typed, a series by name in the actions', async () => {
+        await mount('ac-data', 'area-chart', { series: [{ id: 's1', name: 'HVAC' }, { id: 's2', name: 'Lighting' }] }, { width: 500, height: 260 });
+        const counts = () => js(`(function () { var w = ${acw('ac-data')}; return w.seriesList().map(function (s) { return w._state(s).buf.length; }); })()`);
+        const feed = (o) => js(`JSON.stringify(${acw('ac-data')}.setData(${JSON.stringify(o)}))`).then(JSON.parse);
+        let r = await feed({ mode: 'replace', time: 'ts', fields: { s1: 'hvac', s2: 'light' }, data: [{ ts: 1728000000000, hvac: 1, light: 2 }, { ts: 1728000060000, hvac: 3, light: 4 }] });
+        assert.deepStrictEqual(r, { points: 2, filled: ['HVAC', 'Lighting'], skipped: [] });
+        assert.deepStrictEqual(await counts(), [2, 2]);
+        r = await feed({ time: 'ts', fields: { s1: 'hvac', s2: 'light' }, data: { ts: 1728000120000, hvac: 5 } });
+        assert.deepStrictEqual([r.filled, r.skipped.map((x) => x.key + ' - ' + x.why)], [['HVAC'], ['Lighting - its field is not in the point']]);
+        assert.deepStrictEqual(await counts(), [3, 2], 'Append adds; a series without its field gets no point');
+        r = await feed({ mode: 'replace', data: [{ HVAC: 9 }] });
+        assert.deepStrictEqual(await counts(), [1, 0], 'Replace empties the series no point feeds; no fields typed: a series reads its own name');
+        await js(`${acw('ac-data')}.hideSeries({ series: "Lighting" })`);
+        assert.ok(await js(`${acw('ac-data')}._hidden.has("s2")`), 'Hide a series by its name');
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-area-chart").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.label], ['points', 'Area data']);
+        for (let i = logs.length - 1; i >= 0; i--) if (/\[nexa-ui-area-chart\] Area data/.test(logs[i])) logs.splice(i, 1);
+    });
 
     await ok('Area Chart: standard and stacked area modes, time-series ring buffer, and export', async () => {
         const T = 1728000000000;
@@ -2258,6 +2308,31 @@ withHarness({
 
     // ---- Histogram --------------------------------------------------------------------------
     const hgw = (name) => `NexaTest.wc(${JSON.stringify(name)})`;
+
+    await ok('Histogram data (feedData, the Histogram data node): Append / Replace measurements, each series\' field typed, bare numbers to the first series', async () => {
+        await mount('hg-data', 'histogram', { series: [{ id: 'a', name: 'Line A' }, { id: 'b', name: 'Line B' }] }, { width: 500, height: 260 });
+        const w = 'NexaTest.wc("hg-data")';
+        const counts = () => js(`(function () { var w = ${w}; return w.seriesList().map(function (s) { return w._seriesState(s).data.length; }); })()`);
+        let r = JSON.parse(await js(`JSON.stringify(${w}.feedData({ mode: "replace", fields: { a: "d1", b: "d2" }, data: [{ d1: 10.1, d2: 9.9 }, { d1: 10.2, d2: 10.0 }, { d1: 9.8 }] }))`));
+        assert.deepStrictEqual([r.points, r.filled, r.skipped.map((x) => x.key)], [3, ['Line A', 'Line B'], ['Line B']]);
+        assert.deepStrictEqual(await counts(), [3, 2]);
+        await js(`${w}.feedData({ fields: { a: "d1", b: "d2" }, data: { d1: 10, d2: 10 } })`);
+        assert.deepStrictEqual(await counts(), [4, 3], 'Append adds to each window');
+        await js(`${w}.feedData({ mode: "replace", data: [1, 2, 3, 4] })`);
+        assert.deepStrictEqual(await counts(), [4, 0], 'bare numbers: the first series; Replace empties the other');
+        const def = JSON.parse(await js(`JSON.stringify(NEXA.getComponent("nexa-ui-histogram").logic)`));
+        assert.deepStrictEqual([def.data.shape, def.data.noX, def.actions], ['points', true, ['clear', 'setLimits', 'exportData']]);
+        for (let i = logs.length - 1; i >= 0; i--) if (/\[nexa-ui-histogram\] Histogram data/.test(logs[i])) logs.splice(i, 1);
+    });
+
+    await ok('Rows charts (Pareto, Scatter, SPC, Radar) declare a rows data node: their own field props, Set rows / Append rows, their commands', async () => {
+        const got = JSON.parse(await js(`JSON.stringify(["pareto", "scatter", "spc", "radar"].map(function (id) { var l = NEXA.getComponent("nexa-ui-" + id).logic; return [id, l.data.shape, l.data.action, l.data.appendAction, l.data.fields.length, l.dataProps, l.actions.indexOf("clearAll") !== -1]; }))`));
+        assert.deepStrictEqual(got, [
+            ['pareto', 'rows', 'setRows', 'appendRows', 5, ['rows'], true],
+            ['scatter', 'rows', 'setRows', 'appendRows', 7, ['rows'], true],
+            ['spc', 'rows', 'setRows', 'appendRows', 8, ['rows'], true],
+            ['radar', 'rows', 'setRows', '', 3, ['rows'], true]]);
+    });
 
     await ok('Histogram: automatic binning, normal distribution curve, quality spec limits, and export', async () => {
         await mount('hg-test', 'histogram', {

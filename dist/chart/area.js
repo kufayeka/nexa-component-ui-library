@@ -8,7 +8,7 @@
 //   - Gestures (page-first / chart-first), time ruler, live ticker, annotations, and export
 import { html, asBinding, evaluateExpression } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, defineUI } from "../core.js";
-import { chartCommon, opt, NOTATIONS, DECIMALS, DASHES, notationOf, numOr, niceNum } from "./core.js";
+import { fieldOf, chartCommon, opt, NOTATIONS, DECIMALS, DASHES, notationOf, numOr, niceNum } from "./core.js";
 import { getNiceTimeStep, parseTimeWindow, SPANS, WINDOWS, spanMs, timeOf, parts, pad2, clock, relative } from "./time.js";
 import { TimeSeriesRingBuffer, lowerBoundRing, upperBoundRing, M4Decimator } from "./buffer.js";
 import { xlsxBlob } from "./export.js";
@@ -272,6 +272,70 @@ export class AreaChartElement extends TimeChartElement {
     // kept for flows that used the old name: the chart's Update node clearing every series
     clearPoints() { this.clearAll(); }
 
+    /**
+     * The Area data node's message (logic.data, as the Line Chart's). `o.data` is one point (an object) or a list of points; each
+     * value is read from the field the person typed for its series (`o.fields[seriesId]`; a series never given one reads its own name;
+     * "" = not fed). The time is the point's `o.time` field (ms, seconds, an ISO text), else now.
+     *   mode "append": the points are added after the ones shown (a list is added whole).
+     *   mode "replace": everything shown is swapped for them; the series no point feeds are emptied too.
+     * -> { points, filled: [series names], skipped: [{ key, why }] }; each kind of problem is warned once in the browser console.
+     */
+    setData(o) {
+        o = o || {};
+        const out = { points: 0, filled: [], skipped: [] };
+        const raw = o.data;
+        const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : null;
+        if (!list) {
+            out.skipped.push({ key: "", why: raw === undefined || raw === null ? "no data in the message" : "not a point: " + JSON.stringify(raw) });
+            this._warnOnce("shape", "Area data: a point is an object { ts, line1, … }; the message had " + (raw === undefined || raw === null ? "nothing" : JSON.stringify(raw)) + " at the path the node reads.");
+            return out;
+        }
+        const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+        const timeField = typeof o.time === "string" ? o.time.trim() : "";
+        const replace = o.mode === "replace";
+        const now = Date.now();
+        const series = this.seriesList();
+        const buckets = new Map(series.map((s) => [s._key, []]));
+        const missingField = new Set();
+        let badTime = 0;
+        for (const pt of list) {
+            if (!pt || typeof pt !== "object") continue;
+            let x = now;
+            if (timeField) { x = timeOf(fieldOf(pt, timeField)); if (!Number.isFinite(x)) { badTime++; continue; } }
+            out.points++;
+            for (const s of series) {
+                const typed = fields[s.id] !== undefined;
+                const f = typed ? String(fields[s.id]).trim() : String(s.name || s.id || "");
+                if (!f) continue;
+                const v = fieldOf(pt, f);
+                // a field the person typed and the point lacks is a slip worth saying; a series that only reads its own name is just not in this message
+                if (v === undefined) { if (typed) missingField.add(s.name || s.id); continue; }
+                buckets.get(s._key).push({ x, y: v });
+            }
+        }
+        if (badTime) out.skipped.push({ key: timeField, why: badTime + " point" + (badTime === 1 ? "" : "s") + " without a time in " + timeField });
+        missingField.forEach((n) => out.skipped.push({ key: n, why: "its field is not in the point" }));
+        for (const s of series) {
+            const pts = buckets.get(s._key), st = this._state(s);
+            if (replace) { st.buf.clear(); st.demo = false; }
+            if (!pts.length) continue;
+            // the points are { x, y } already: the series' own X / Y field names (for its Update node) do not apply here
+            const { added } = this._add(Object.assign({}, s, { xField: "x", yField: "y" }), st, pts);
+            if (added) out.filled.push(s.name || s.id);
+        }
+        if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.why.replace(/^\d+ points? /, "")).join("|"), "Area data skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+        this.scheduleDraw();
+        this.requestUpdate();
+        return out;
+    }
+
+    _warnOnce(kind, text) { const w = this._warned || (this._warned = new Set()); if (w.has(kind)) return; w.add(kind); console.warn("[nexa-ui-area-chart] " + text); }
+
+    // the Area actions node's commands: a series by its name or Id (params.series)
+    clearSeries(params) { this.clear(params); }
+    showSeries(params) { this.show(params); }
+    hideSeries(params) { this.hide(params); }
+
     draw() {
         if (!this.ctx || !this.canvas) return;
         const { w, h } = this._layoutSize();
@@ -532,7 +596,8 @@ export class AreaChartElement extends TimeChartElement {
     }
 
     exportData(format) {
-        const fmt = (format || "csv").toLowerCase();
+        // a format, or the Actions node's parameters { format }
+        const fmt = String((format && typeof format === "object" ? format.format : format) || "csv").toLowerCase();
         const vSeries = this.seriesList().filter((s) => s.visible !== false && !this._hidden.has(s._key));
         const header = ["Time"].concat(vSeries.map((s) => s.name || s.id));
 
@@ -671,7 +736,25 @@ export const areaChart = defineUI({
         ...exportProps({ thresholds: true })
     },
 
+    // Its Logic, as the Line Chart's: ONE data node ("Area data", setData) that appends a point or replaces everything shown, each
+    // value's place in a point typed by the person; its settings (the inspector); its commands (the Area actions node); its events.
+    logic: {
+        data: {
+            action: "setData", label: "Area data", shape: "points",
+            example: { ts: "2026-12-07T08:01:00", hvac: 42, lighting: 17 },
+            help: "Append: one point, an object { ts, hvac, … }. Replace: a list of points [{ ts, hvac, … }, …], everything shown is swapped for them."
+        },
+        actions: ["clearAll", "clearSeries", "showSeries", "hideSeries", "showLast", "setRange", "followLive", "exportData", "addAnnotation", "clearAnnotations"]
+    },
+
     actions: {
+        setData: {
+            label: "Set data", help: "What the Area data node sends: { data, mode: \"append\" | \"replace\", time, fields: { seriesId: field } }. data = one point (an object) or a list of points.",
+            example: "{ \"data\": { \"ts\": 1733558460000, \"hvac\": 42 }, \"mode\": \"append\", \"time\": \"ts\", \"fields\": { \"s1\": \"hvac\" } }"
+        },
+        clearSeries: { label: "Clear one series", params: { series: "string" }, help: "Empties that series (its name or Id)." },
+        showSeries: { label: "Show a series", params: { series: "string" }, help: "Shows that series (its name or Id)." },
+        hideSeries: { label: "Hide a series", params: { series: "string" }, help: "Hides that series (its name or Id); its data is kept." },
         setChartData: {
             label: "Set chart data (bulk)",
             help: "Updates data across all series at once.",

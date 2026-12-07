@@ -804,3 +804,12 @@ export class ChartElement extends UIElement {
                                 </div>`;
     }
 }
+
+/** A field of a point or a message by its name, a dotted path too ("meter.kwh"); undefined when it is not there. The data nodes
+ * of the charts (Line, Area, Column, the values charts) read the fields the person typed with it. */
+export function fieldOf(obj, path) {
+    if (Object.prototype.hasOwnProperty.call(obj, path)) return obj[path];
+    let v = obj;
+    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
+    return v;
+}

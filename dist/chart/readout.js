@@ -12,7 +12,7 @@
 //   - stale: no data for N ms; the editor's sample (decoration, never data: the sample-data rule).
 // A chart says which list holds its items (`itemsKey`) and draws them (_drawInto(ctx, w, h)); the data side is here.
 import { formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
-import { ChartElement, opt, numOr, NOTATIONS, DECIMALS } from "./core.js";
+import { fieldOf, ChartElement, opt, numOr, NOTATIONS, DECIMALS } from "./core.js";
 import { TimeSeriesRingBuffer, lowerBoundRing, upperBoundRing } from "./buffer.js";
 import { xlsxBlob } from "./export.js";
 import { niceTicks } from "./stack.js";
@@ -175,13 +175,6 @@ export function itemsProp(o) {
     };
 }
 
-/** A field of the message by its name, a dotted path too ("boiler.pv"); undefined when it is not there. */
-function fieldOf(obj, path) {
-    if (Object.prototype.hasOwnProperty.call(obj, path)) return obj[path];
-    let v = obj;
-    for (const k of path.split(".")) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[k]; }
-    return v;
-}
 
 export class ReadoutElement extends ChartElement {
     _items = new Map();     // key -> { buf, lastLive, demo, lastAt, stale, state }
