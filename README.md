@@ -491,6 +491,18 @@ Where a total goes, step by step: OEE 100 % minus breakdowns, setup, minor stops
 - **From Logic:** the Waterfall data node: the rows with Label / Value / Subtotal typed in the node (Replace: a waterfall is one story). Actions: **Set rows**, **Clear**, **Export**. **On Bar Click** `{ label, value, running, kind }` (kind: start / up / down / total).
 - Tooltip (the step, its value and %, where the total stands after it), export CSV / Excel (Step, Kind, Value, After it) / PNG, sample data in the editor (OEE losses).
 
+### Sankey (`nexa-ui-sankey`)
+
+Where a flow goes: the plant's energy from the grid to the chillers, compressors and lines; material from the silos through the mixers to the products.
+
+- **A row per flow:** `[{ "from": "Grid", "to": "Chillers", "value": 400 }, …]`. The **nodes and their columns come from the rows**: a node nothing comes into is on the left, each step of a path one column on. The same from → to twice is **one flow** (the values added); a flow of 0 or less is not drawn. A node is as big as the larger of what comes in and what goes out (the tooltip says what does not go on: a loss).
+- **Loops** are allowed in the data: the small flow that would go back is left out of the picture (it stays in the export).
+- **Nodes** (optional list): a node's own label, colour or column; every node of the rows is drawn without being listed. **Ends**: every node nothing leaves on the right (default), or one column after what feeds it. Node width, space between.
+- **Flows:** coloured as the node they leave (default), the node they enter, or one grey; strength. **Hover lights up the whole path**: a node or a flow with everything that feeds it and everything it feeds.
+- **Labels:** the node names with their value; unit, decimals.
+- **From Logic:** the Sankey data node: the rows with From / To / Value typed in the node; **Replace** or **Append** (flows added: the same from → to adds up; the oldest rows go past Rows kept). Actions: **Set rows**, **Append rows**, **Clear**, **Export**. **On Node Click** `{ name, value, in, out }`, **On Flow Click** `{ from, to, value, percent }` (percent of what leaves its source).
+- Tooltip, export CSV (the flows) / Excel (the flows and a Nodes sheet) / PNG, sample data in the editor (a plant's energy).
+
 ### SPC / Control Chart (`nexa-ui-spc`)
 
 Is the process stable (in control), and is it capable? Measurements or counts from rows (a query) or a live tag.

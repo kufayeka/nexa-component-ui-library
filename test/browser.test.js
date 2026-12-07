@@ -19,7 +19,7 @@ async function ok(label, fn) { if (only && !only.test(label)) return; await fn()
 const P = 'nexa-ui-';
 const ALL = ['button', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
     'text', 'heading', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
-    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'data-grid'];
+    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
 withHarness({
@@ -44,7 +44,7 @@ withHarness({
         await settle();
     };
 
-    await ok('all 51 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 52 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
@@ -2765,7 +2765,7 @@ withHarness({
         await js('delete window.__big; 1');
     });
 
-    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar, Heatmap, Waterfall): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
+    await ok('Sample data (Line, State Timeline, Column, KPI, Gauge, Bar Gauge, Pie, Scatter, SPC, Radar, Heatmap, Waterfall, Sankey): only in the editor, for the user series, marked "Sample data"; on a page with no data the chart is empty; real data drops it', async () => {
         const kinds = [['line-chart', { series: [{ id: 's1', name: 'Speed' }] }, 'appendPoints', [{ x: 1727852400000, y: 3 }], { list: 'series', id: 's1' }],
             ['state-timeline', { rows: [{ id: 'r1', name: 'Filler' }] }, 'appendChange', { time: 1727852400000, state: 1 }, { list: 'rows', id: 'r1' }],
             ['column-chart', { series: [{ id: 's1', name: 'Load' }, { id: 's2', name: 'Temp', type: 'line' }] }, 'setData', { A: 3 }, { list: 'series', id: 's1' }],
@@ -2777,7 +2777,8 @@ withHarness({
             ['radar', {}, 'setRows', [{ series: 'A', x: 1, y: 2, z: 3 }], null],
             ['spc', {}, 'setRows', [{ time: 1727852400000, value: 2 }, { time: 1727852460000, value: 3 }], null],
             ['heatmap', {}, 'setRows', [{ time: 1727852400000, value: 2 }], null],
-            ['waterfall', {}, 'setRows', [{ label: 'A', value: 2 }], null]];
+            ['waterfall', {}, 'setRows', [{ label: 'A', value: 2 }], null],
+            ['sankey', {}, 'setRows', [{ from: 'A', to: 'B', value: 2 }], null]];
         for (const [id, props, action, payload, target] of kinds) {
             await mount('sd-ed-' + id, id, props, { width: 500, height: 220, design: true });
             await js('new Promise(function (r) { setTimeout(r, 150); })');
@@ -2835,6 +2836,34 @@ withHarness({
         assert.strictEqual(await js('NexaTest.wc("wf1").exportData({ format: "csv" })'), 5, 'export: a row per bar, the total too');
         const d = await js(`NEXA.getComponent("${P}waterfall").logic.data`);
         assert.deepStrictEqual([d.shape, d.action, d.appendAction, d.fields], ['rows', 'setRows', '', ['labelField', 'valueField', 'totalField']]);
+    });
+
+    await ok('Sankey: nodes and columns from the flows, the same flow added, a cycle left out, a node own colour / column; hover lights the whole path; On Node Click / On Flow Click; append; export', async () => {
+        const rows = [{ f: 'Grid', t: 'Chillers', v: 400 }, { f: 'Grid', t: 'Compressors', v: 300 }, { f: 'Compressors', t: 'Line 1', v: 180 }, { f: 'Chillers', t: 'Line 1', v: 150 },
+            { f: 'Grid', t: 'Chillers', v: 20 }, { f: 'Line 1', t: 'Grid', v: 5 }, { f: 'Grid', t: 'Bad', v: 0 }];
+        await mount('sk1', 'sankey', { fromField: 'f', toField: 't', valueField: 'v', nodes: [{ name: 'Line 1', color: '#ff0000' }] }, { width: 640, height: 340 });
+        await js(`NexaTest.wc("sk1").setRows(${JSON.stringify(rows)}); 1`); await settle();
+        const m = await js('(function () { var m = NexaTest.wc("sk1")._model(); return { nodes: m.nodes.map(function (n) { return [n.name, n.col, n.in, n.out]; }), links: m.links.map(function (l) { return l.source + ">" + l.target + "=" + l.value; }), back: m.back.map(function (l) { return l.source + ">" + l.target; }) }; })()');
+        assert.deepStrictEqual(m.nodes, [['Grid', 0, 0, 720], ['Chillers', 1, 420, 150], ['Compressors', 1, 300, 180], ['Line 1', 2, 330, 0]], 'columns by the longest path; a 0 flow draws no node');
+        assert.deepStrictEqual(m.links, ['Grid>Chillers=420', 'Grid>Compressors=300', 'Compressors>Line 1=180', 'Chillers>Line 1=150'], 'the same flow twice is one, added');
+        assert.deepStrictEqual(m.back, ['Line 1>Grid'], 'the flow that closes a loop is left out of the picture');
+        await js('NexaTest.wc("sk1").draw(); 1');
+        assert.ok(await painted('sk1') > 3000, 'drawn');
+        assert.strictEqual(await js('(function () { var w = NexaTest.wc("sk1"), n = w._drawn.nodes.find(function (n) { return n.name === "Line 1"; }); return w._colorOf(n); })()'), '#ff0000', 'a node of the list has its own colour');
+        // hover Compressors: lights Grid -> Compressors -> Line 1, not Grid -> Chillers
+        const lit = await js('(function () { var w = NexaTest.wc("sk1"), d = w._drawn; w._hover = { node: d.nodes.find(function (n) { return n.name === "Compressors"; }) }; var l = w._lit(d); return { nodes: Array.from(l.nodes).map(function (n) { return n.name; }).sort(), links: Array.from(l.links).map(function (x) { return x.source + ">" + x.target; }).sort() }; })()');
+        assert.deepStrictEqual(lit, { nodes: ['Compressors', 'Grid', 'Line 1'], links: ['Compressors>Line 1', 'Grid>Compressors'] });
+        // clicks: the Grid node, then the middle of the Grid -> Compressors flow
+        const ev = await js(`(function () { var w = NexaTest.wc("sk1"); w._hover = null; w.draw(); var d = w._drawn, pl = w._plotEl(), r = pl.getBoundingClientRect();
+            var g = d.nodes[0]; w._click({ clientX: r.left + (g.x0 + g.x1) / 2, clientY: r.top + (g.y0 + g.y1) / 2 });
+            var l = d.links.find(function (x) { return x.target === "Compressors"; }); w._click({ clientX: r.left + (l.s.x1 + l.t.x0) / 2, clientY: r.top + (l.sy0 + l.ty0) / 2 + l.w / 2 });
+            return NexaTest.item("sk1").events.filter(function (e) { return e[0] === "nodeClick" || e[0] === "linkClick"; }).map(function (e) { return [e[0], e[1]]; }); })()`);
+        assert.deepStrictEqual(ev, [['nodeClick', { name: 'Grid', value: 720, in: 0, out: 720 }], ['linkClick', { from: 'Grid', to: 'Compressors', value: 300, percent: 41.7 }]]);
+        await js('NexaTest.wc("sk1").appendRows({ f: "Grid", t: "Compressors", v: 10 }); 1'); await settle();
+        assert.strictEqual(await js('NexaTest.wc("sk1")._model().links[1].value'), 310, 'Append adds to the same flow');
+        assert.strictEqual(await js('NexaTest.wc("sk1").exportData({ format: "csv" })'), 5, 'export: every flow, the one left out too');
+        const d = await js(`NEXA.getComponent("${P}sankey").logic.data`);
+        assert.deepStrictEqual([d.shape, d.action, d.appendAction, d.fields], ['rows', 'setRows', 'appendRows', ['fromField', 'toField', 'valueField']]);
     });
 
     await ok('Column Chart: the inspector is a Power BI style format pane: its cards in order, series as a list of items', async () => {
