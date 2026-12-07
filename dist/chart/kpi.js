@@ -192,22 +192,24 @@ export const kpi = defineUI({
             const target = numOr(t.target, NaN), progress = Number.isFinite(target) && target !== 0 && t.showProgress !== false && Number.isFinite(v);
             const below = (delta || t.subtitle ? 16 : 0) + (progress ? 14 : 0);
             if (p.showValue !== false) {
-                const vt = this._valueText(v, this._spec(t), t._map), unit = t._map && t._map.has(v) ? "" : (t.unit || "");
+                // a value text (0=Off) has no prefix or unit: it is a word, not a number
+                const mapped = t._map && t._map.has(v), vt = this._valueText(v, this._spec(t), t._map), unit = mapped ? "" : (t.unit || ""), pre = mapped ? "" : (t.prefix || "");
                 const room = Math.max(12, th - (y - ty) - below);
                 const weight = p.valueWeight || "600";
                 let size = numOr(p.valueSize, 0);
                 if (!(size > 0)) {
-                    const whole = vt + (unit ? " " + unit : "");
+                    const whole = (pre ? pre + " " : "") + vt + (unit ? " " + unit : "");
                     size = this._fitSize(ctx, whole, tw, room, weight, font, 10, 96);
-                    // the unit is drawn at half size: room for a bigger value
-                    if (unit) { ctx.font = weight + " " + size + "px " + font; const k = tw / (ctx.measureText(vt).width + ctx.measureText(" " + unit).width * 0.5); if (k > 1) size = Math.min(size * k, room * 0.9, 96); }
+                    // the prefix and the unit are drawn at half size: room for a bigger value
+                    if (unit || pre) { ctx.font = weight + " " + size + "px " + font; const k = tw / (ctx.measureText(vt).width + (ctx.measureText(" " + unit).width * (unit ? 1 : 0) + ctx.measureText(pre + " ").width * (pre ? 1 : 0)) * 0.5); if (k > 1) size = Math.min(size * k, room * 0.9, 96); }
                 }
                 ctx.font = weight + " " + size + "px " + font;
                 const vw = ctx.measureText(vt).width;
                 ctx.font = "500 " + Math.round(size * 0.5) + "px " + font;
-                const uw = unit ? ctx.measureText(" " + unit).width : 0;
-                const x0 = center ? ax - (vw + uw) / 2 : ax;
+                const uw = unit ? ctx.measureText(" " + unit).width : 0, pw = pre ? ctx.measureText(pre + " ").width : 0;
+                const x0 = (center ? ax - (pw + vw + uw) / 2 : ax) + pw;
                 ctx.textAlign = "left";
+                if (pre) { ctx.fillStyle = muted; ctx.fillText(pre + " ", x0 - pw, y + size * 0.42); }
                 ctx.font = weight + " " + size + "px " + font;
                 ctx.fillStyle = mode === "value" && state ? state : text;
                 ctx.fillText(vt, x0, y);

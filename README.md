@@ -628,6 +628,8 @@ return msg;
 
 Big values with their context (ISA-101: a value is never shown alone), one **tile** per value: a row of energy KPIs (kWh today, peak kW, power factor, cost), the output of a line against its plan. It replaces the old Sparkline (a KPI with the value hidden is a sparkline).
 
+**Prefix and suffix** (a tile's Numbers, the same in the Gauge and the Bar Gauge): **Prefix** before the number (`Rp`, `$`), **Suffix / unit** after it (`kWh`, `%`), both drawn smaller beside the value: `Rp 1,250,000`, `42,512 kWh`. A value text (`0=Off`) is a word and gets neither.
+
 **From Logic** (select the KPI; the palette lists its nodes), as the Gauge's:
 - **KPI data** (blue): one object, `msg.payload = { kwh: 1250, pf: 0.92, sp: 1200 }`. **Inside the message**, type per tile the field of its **Value** (`kwh`; a dotted path works; empty = that tile is not set; a tile never given one reads its own name) and, if the message has one, of its **Setpoint** (it replaces the inspector's setpoint until the page reloads; empty = the inspector's). **Try it** draws the real tiles: "2 of 2 tiles set · 1 setpoint".
 - **KPI settings** (purple): its inspector.

@@ -295,12 +295,12 @@ export const gauge = defineUI({
             // the value in the middle, its unit and delta (above the needle's hub when there is a needle)
             const hasNeedle = p.needle && p.needle !== "none";
             if (p.showValue !== false) {
-                const vt = this._valueText(v, this._spec(t), t._map), unit = t._map && t._map.has(v) ? "" : (t.unit || "");
+                const mapped = t._map && t._map.has(v), vt = this._valueText(v, this._spec(t), t._map), unit = mapped ? "" : (t.unit || ""), pre = mapped ? "" : (t.prefix || "");
                 const half = g.sweep <= 200;
                 const boxW = (r - thick) * (half ? 1.5 : 1.25), boxH = half ? r * 0.42 : (r - thick) * 0.55;
                 const weight = p.valueWeight || "600";
                 let size = numOr(p.valueSize, 0);
-                if (!(size > 0)) size = this._fitSize(ctx, vt + (unit ? "  " + unit : ""), boxW, boxH, weight, font, 9, 120);
+                if (!(size > 0)) size = this._fitSize(ctx, (pre ? pre + " " : "") + vt + (unit ? "  " + unit : ""), boxW, boxH, weight, font, 9, 120);
                 const deltaRef = p.showDelta !== false && t.deltaFrom && t.deltaFrom !== "none" ? this._refValue(t, st) : NaN;
                 const delta = Number.isFinite(deltaRef) ? this._delta(v, deltaRef, t.deltaAs !== "value", t.upIsGood, this._spec(t), t.unit) : null;
                 // where: a half dial above its centre; a full dial in its middle (below the hub with a needle)
@@ -312,8 +312,9 @@ export const gauge = defineUI({
                 ctx.font = weight + " " + size + "px " + font;
                 const vw = ctx.measureText(vt).width;
                 ctx.font = "500 " + Math.round(size * 0.45) + "px " + font;
-                const uw = unit ? ctx.measureText(" " + unit).width : 0;
-                const x0 = g.cx - (vw + uw) / 2;
+                const uw = unit ? ctx.measureText(" " + unit).width : 0, pw = pre ? ctx.measureText(pre + " ").width : 0;
+                const x0 = g.cx - (pw + vw + uw) / 2 + pw;
+                if (pre) { ctx.fillStyle = c.text; ctx.fillText(pre + " ", x0 - pw, vy + size * 0.12); }
                 ctx.font = weight + " " + size + "px " + font;
                 ctx.fillStyle = p.valueColor === "state" && state ? state : c.strong;
                 ctx.fillText(vt, x0, vy);

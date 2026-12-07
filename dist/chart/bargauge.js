@@ -173,7 +173,11 @@ export const barGauge = defineUI({
             }
         }
 
-        _valueLabel(t, v) { const u = t._map && t._map.has(v) ? "" : t.unit ? " " + t.unit : ""; return this._valueText(v, this._spec(t), t._map) + (Number.isFinite(v) ? u : ""); }
+        _valueLabel(t, v) {
+            // a value text (0=Off) is a word: no prefix, no unit
+            const word = t._map && t._map.has(v), num = Number.isFinite(v) && !word;
+            return (num && t.prefix ? t.prefix + " " : "") + this._valueText(v, this._spec(t), t._map) + (num && t.unit ? " " + t.unit : "");
+        }
         _valueColor(x, c) { return this.p.valueColor === "text" ? c.strong : this._stateColor(x.t, x.v) || c.strong; }
 
         // one bar in its box: the track, the zone strip, the fill (basic / gradient / LCD), ticks, target / setpoint / peak

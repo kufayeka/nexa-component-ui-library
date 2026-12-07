@@ -88,7 +88,9 @@ export function readoutFields(noun) {
         maxPoints: { type: "number", section: "Data", label: "Values kept", default: 5000, min: 10, max: 1000000, step: 100, help: "A ring: the oldest go past it." },
         staleAfter: { type: "number", section: "Data", label: "Stale after (ms without data)", default: 0, min: 0, step: 1000, help: "0 = never. No new value for this long: it fades with \"Stale\" and how long (On Stale / On Resume)." },
 
-        unit: { type: "string", section: "Numbers", label: "Unit (kWh, °C, %)", default: "" },
+        // before and after the number: "Rp 1.250.000", "$ 12", "42 kWh" (the suffix is the unit, stored as `unit` as before)
+        prefix: { type: "string", section: "Numbers", label: "Prefix (Rp, $)", default: "" },
+        unit: { type: "string", section: "Numbers", label: "Suffix / unit (kWh, °C, %)", default: "" },
         notation: { type: "enum", section: "Numbers", label: "Notation", default: "standard", options: opt(NOTATIONS) },
         decimals: { type: "enum", section: "Numbers", label: "Decimals", default: "auto", options: opt(DECIMALS) },
         valueMap: { type: "string", section: "Numbers", label: "Value texts", default: "", bindable: false, help: "A text for a value: 0=Off, 1=Run, 2=Fault." },

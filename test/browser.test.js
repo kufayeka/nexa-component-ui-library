@@ -2046,6 +2046,21 @@ withHarness({
         for (let i = logs.length - 1; i >= 0; i--) if (mine.includes(logs[i])) logs.splice(i, 1);
     });
 
+    await ok('KPI / Gauge / Bar Gauge: a Prefix (Rp) before the number and the Suffix (unit) after it; a value text (0=Off) gets neither', async () => {
+        // what a chart writes on its canvas, recorded while it draws
+        const drawn = (name) => js(`(function () { var w = NexaTest.wc(${JSON.stringify(name)}), c = w.ctx, out = [], f = c.fillText; c.fillText = function (t) { out.push(String(t).trim()); return f.apply(this, arguments); }; try { w.draw(); } finally { c.fillText = f; } return out; })()`);
+        await mount('pfK', 'kpi', { tiles: [{ id: 'k1', name: 'Cost', prefix: 'Rp', unit: 'per month' }, { id: 'k2', name: 'Pump', prefix: 'Rp', valueMap: '0=Off' }] }, { width: 520, height: 140 });
+        await js('NexaTest.wc("pfK").setValue(1250000, { list: "tiles", id: "k1" }); NexaTest.wc("pfK").setValue(0, { list: "tiles", id: "k2" }); 1'); await settle();
+        const k = await drawn('pfK');
+        assert.ok(k.indexOf('Rp') !== -1 && k.indexOf('per month') !== -1, 'the prefix and the suffix are drawn: ' + k.join(' | '));
+        assert.strictEqual(k.filter((x) => x === 'Rp').length, 1, 'Off (a value text) has no prefix');
+        await mount('pfG', 'gauge', { gauges: [{ id: 'g1', name: 'Cost', prefix: '$', unit: 'k', max: 100 }] }, { width: 300, height: 220 });
+        await js('NexaTest.wc("pfG").setValue(42, { list: "gauges", id: "g1" }); 1'); await settle();
+        assert.ok((await drawn('pfG')).indexOf('$') !== -1, 'the gauge draws its prefix');
+        await mount('pfB', 'bar-gauge', { bars: [{ id: 'b1', name: 'Cost', prefix: 'Rp', unit: 'jt' }] }, { width: 300, height: 120 });
+        assert.strictEqual(await js('(function () { var w = NexaTest.wc("pfB"); return w._valueLabel(w.itemList()[0], 12); })()'), 'Rp 12 jt');
+    });
+
     await ok('KPI data (setData on the Readout base, as the Gauge): each tile\'s value and setpoint from the fields typed, a tile never given a field reads its name, Clear brings the inspector\'s setpoint back, each problem warned once', async () => {
         await mount('kp-data', 'kpi', { tiles: [{ id: 'k1', name: 'Energy', setpoint: 1000 }, { id: 'k2', name: 'PF' }] }, { width: 600, height: 200 });
         const kw = gw('kp-data');
