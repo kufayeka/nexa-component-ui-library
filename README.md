@@ -648,6 +648,16 @@ Big values with their context (ISA-101: a value is never shown alone), one **til
 
 **The chart:**
 - **Layout:** columns (0 = as many as fit, a tile at least 180 px), the space between tiles, a tile = the value **above** its sparkline, **beside** it, or the sparkline **behind** it; left or centred; a frame per tile.
+- **Name and value** (Layout): **Name above the value** (the tile above, the default), or **side by side** — a labelled value display, `Pump speed ........ 1,480 rpm` — as **name, then value** or **value, then name** (a divider between). A row has its own styles, each off until picked (they show in the inspector only for a row):
+  - **Sparkline in the row:** between the name and the value, faint behind the row, or under the name (a hero row);
+  - **Dots from the name to the value** (leader dots, name-then-value only);
+  - **State mark:** a dot before the name, a stripe at the edge, or a label chip (the threshold step's label, else Normal / Warning / Alarm), in the threshold colour;
+  - **Delta:** coloured text or a coloured chip; **an arrow for the last move** (▲ ▼ ■, green / red by *up is good*); **how old the value is** (`2 s ago`);
+  - **Under the name** (when the row is tall enough for two lines): the subtitle, or **min · avg · max** over the tile's window;
+  - **The target after the value** (`820 / 1,000 kWh`); the **progress to the target** is a thin bar along the bottom of the row;
+  - **Where the value is on its scale:** the row filled as a bar, or a ring at the start. The scale is the tile's sparkline *Scale from / to*, else 0 to its target; without either nothing is drawn (a guessed scale would lie).
+  - Without a frame per tile, the rows are a list with a divider under each (not the last). Small chips in one line: a row with Columns = 6.
+  - **A long number never breaks a row and is never cut.** When the row is too narrow, things give way in this order: the value's font shrinks (down to 10 px), the age goes, then the label, the delta, the arrow; the number is **written short** (`123,456,789,012` → `123B`, still true); the target goes (also when it would be under 7 px); the name goes (it is truncated with "…" long before, and keeps at least about four letters while it is shown). Only when not even the short number fits, the value shows **`###`**, as Excel does; a tile too small even for that shows no value. **Stale** is kept to the very end: it says the number is old.
 - **Value:** auto-fit (as big as the tile allows) or a size, its weight; the name's size; show the name / the value (off: a sparkline only).
 - **Thresholds:** steps *from a value on* with a theme status colour (Good / Warning / Alarm / Info / Neutral) or its own colour, for one tile or every tile; **the colour goes to** the value's text, the tile's background, the sparkline only, or nothing.
 - **Export:** CSV / Excel (a row per tile: value, unit, state, what is shown), PNG.

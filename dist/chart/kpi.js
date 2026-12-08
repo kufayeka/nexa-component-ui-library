@@ -17,6 +17,10 @@ import { M4Decimator, lowerBoundRing } from "./buffer.js";
 import { exportProps } from "./props.js";
 import { ReadoutElement, STATUSES, readoutFields, itemsProp, stepsProp, opt, numOr } from "./readout.js";
 import { fmtDuration } from "./state.js";
+import { drawRow } from "./kpi-row.js";
+
+// the row styles only show when the tile is a row (the column tile keeps its old look and its old fields)
+const asRow = (p) => p.tileLayout === "row" || p.tileLayout === "valueFirst";
 
 const SPARKS = [["", "The chart's default"], ["area", "Area"], ["line", "Line"], ["bars", "Bars"], ["off", "None"]];
 
@@ -54,6 +58,34 @@ export const kpi = defineUI({
             type: "enum", group: "Layout", label: "A tile", default: "stack",
             options: opt([["stack", "The value above its sparkline"], ["side", "The value beside its sparkline"], ["background", "The sparkline behind the value"]])
         },
+        tileLayout: {
+            type: "enum", group: "Layout", label: "Name and value", default: "column",
+            options: opt([["column", "Name above the value"], ["row", "Side by side: name, then value"], ["valueFirst", "Side by side: value, then name"]]),
+            help: "Side by side: a labelled value display (Pump speed ........ 1,480 rpm). A long number shrinks, then is written short (1.2B); it is never cut."
+        },
+        rowSpark: {
+            type: "enum", group: "Layout", label: "Sparkline in the row", default: "between", visibleWhen: asRow,
+            options: opt([["between", "Between the name and the value"], ["behind", "Faint, behind the row"], ["underName", "Under the name"]])
+        },
+        leaderDots: { type: "boolean", group: "Layout", label: "Dots from the name to the value", default: false, visibleWhen: (p) => p.tileLayout === "row" },
+        statusMark: {
+            type: "enum", group: "Layout", label: "State mark", default: "none", visibleWhen: asRow,
+            options: opt([["none", "None"], ["dot", "A dot before the name"], ["stripe", "A stripe at the edge"], ["label", "A label (Normal / High / Alarm)"]]),
+            help: "In the threshold colour of the value. The label is the step's label, else Normal / Warning / Alarm."
+        },
+        deltaStyle: { type: "enum", group: "Layout", label: "Delta", default: "text", visibleWhen: asRow, options: opt([["text", "Coloured text"], ["chip", "A coloured chip"]]) },
+        smallPrint: {
+            type: "enum", group: "Layout", label: "Under the name", default: "subtitle", visibleWhen: asRow,
+            options: opt([["subtitle", "The subtitle"], ["stats", "min · avg · max over the window"]]), help: "Shown when the row is tall enough for two lines."
+        },
+        showTarget: { type: "boolean", group: "Layout", label: "The target after the value (820 / 1,000)", default: false, visibleWhen: asRow },
+        scaleMark: {
+            type: "enum", group: "Layout", label: "Where the value is on its scale", default: "none", visibleWhen: asRow,
+            options: opt([["none", "Nothing"], ["fill", "The row filled as a bar"], ["ring", "A ring at the start"]]),
+            help: "The scale: the tile's sparkline Scale from / to, else 0 to its target. Without either nothing is drawn."
+        },
+        trendArrow: { type: "boolean", group: "Layout", label: "An arrow for the last move (▲ ▼)", default: false, visibleWhen: asRow },
+        showAge: { type: "boolean", group: "Layout", label: "How old the value is (2 s ago)", default: false, visibleWhen: asRow },
         align: { type: "enum", group: "Layout", label: "Text alignment", default: "left", options: opt([["left", "Left"], ["center", "Centre"]]) },
         tileBorder: { type: "boolean", group: "Layout", label: "A frame around each tile", default: true },
 
@@ -129,6 +161,10 @@ export const kpi = defineUI({
             const list = this.tileList().filter((t) => t.visible !== false);
             const boxes = this._grid(list.length, w, h, this.p.columns, this.p.gap, 180);
             this._rects = [];
+            // (a row of tiles without a frame draws a divider under it, except the last row)
+            const bottom = boxes.reduce((a, q) => Math.max(a, q.y), 0);
+            boxes.forEach((q) => { q.lastRow = q.y >= bottom - 0.5; });
+            this._rowPlans = {};
             list.forEach((t, i) => { const b = boxes[i]; this._rects.push(Object.assign({ t }, b)); this._drawTile(ctx, t, b); });
         }
 
@@ -149,6 +185,12 @@ export const kpi = defineUI({
             ctx.clip();
             // stale: what is in the tile faded (the tile itself stays opaque)
             if (stale) ctx.globalAlpha = 0.5;
+            // a row (the name and the value side by side): its own plan and drawing (kpi-row.js); the plan kept for the tests
+            if (asRow(p)) {
+                this._rowPlans[t._key] = drawRow(this, ctx, t, b, { c, st, fig, v, state, own, stale, bgFill, text, muted, mode });
+                ctx.restore();
+                return;
+            }
 
             const pad = Math.max(8, Math.min(14, b.w * 0.05)), center = p.align === "center";
             const arr = p.arrangement || "stack";
