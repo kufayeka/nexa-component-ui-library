@@ -21,6 +21,7 @@ import { xlsxBlob } from "./export.js";
 import { buildFrame, detectXType, toMs } from "./rows.js";
 import { stackColumns, niceTicks, logTicks, extent } from "./stack.js";
 import { monotoneSegments, stepPoints } from "./curves.js";
+import { typicalStep } from "./spacing.js";
 import { TimeSeriesRingBuffer, lowerBoundRing, upperBoundRing, M4Decimator } from "./buffer.js";
 import { TimeChartElement } from "./time-chart.js";
 import { timeProps, refreshProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
@@ -912,9 +913,10 @@ export const columnChart = defineUI({
                 const xs = Float64Array.from(Array.from(set).sort((a, b) => a - b));
                 const at = new Map(); xs.forEach((v, i) => at.set(v, i));
                 win.forEach((o) => { const y = new Float64Array(xs.length).fill(NaN); for (let i = o.i0; i < o.i1; i++) y[at.get(o.b.getX(i))] = o.b.getY(i); cols.set(o.s._data.key, y); });
-                let minD = Infinity;
-                for (let i = 1; i < xs.length; i++) minD = Math.min(minD, xs[i] - xs[i - 1]);
-                return { xs, width: Number.isFinite(minD) ? minD : (dom.hi - dom.lo) / maxCols, cols, n: xs.length };
+                // a column as wide as the usual distance between the times (the median: a few points that came close together, as
+                // timers held back in a hidden tab and then fired at once, made every column a hair when it was the smallest distance)
+                const step = typicalStep(xs);
+                return { xs, width: Number.isFinite(step) ? step : (dom.hi - dom.lo) / maxCols, cols, n: xs.length };
             }
             const B = maxCols, bw = (dom.hi - dom.lo) / B, how = this.p.bucketBy || "avg";
             const xs = new Float64Array(B);

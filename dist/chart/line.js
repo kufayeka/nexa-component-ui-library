@@ -8,6 +8,7 @@ import { TimeChartElement } from "./time-chart.js";
 import { timeProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
 import { legendProps, legendTemplate, legendPlace, fillLegend, placeInsideLegend } from "./legend.js";
 import { parseValueMap } from "./readout.js";
+import { typicalStep } from "./spacing.js";
 
 import { valueOrNaN, gapSpec, splitRuns, bridgesOf, missingProps, missingFields } from "./gaps.js";
 import { OWN_ONLY_KEYS, axisFields, ownAxisOnly, yAxisField, axesProp, resolveAxes, axisKeyOf, groupByAxis, sideOf, scaleRange, unionRange } from "./axes.js";
@@ -1003,7 +1004,11 @@ export const lineChart = defineUI({
             ctx.save();
             ctx.globalAlpha = Math.max(0, Math.min(1, numOr(s.opacity, 1)));
             if (variant === "bars") {
-                const w = Math.max(1, Math.min(24, ((toX(st.dx[st.n - 1]) - toX(st.dx[0])) / Math.max(1, st.n)) * 0.7));
+                // as wide as the usual distance between the points (the median: a hole left by a hidden tab or a burst of points
+                // does not move it; the average did, and the bars overlapped until the hole had scrolled away)
+                const step = typicalStep(st.dx, 0, st.n);
+                const usual = Number.isFinite(step) ? toX(st.dx[0] + step) - toX(st.dx[0]) : (toX(st.dx[st.n - 1]) - toX(st.dx[0])) / Math.max(1, st.n);
+                const w = Math.max(1, Math.min(24, usual * 0.7));
                 const r = this._scale.yr[axis];
                 const zero = toY(Math.max(r.lo, Math.min(r.hi, 0)), axis);
                 ctx.fillStyle = color;

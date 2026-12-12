@@ -18,6 +18,7 @@ import { exportProps } from "./props.js";
 import { ReadoutElement, STATUSES, readoutFields, itemsProp, stepsProp, opt, numOr } from "./readout.js";
 import { fmtDuration } from "./state.js";
 import { drawRow } from "./kpi-row.js";
+import { typicalStep } from "./spacing.js";
 
 // the row styles only show when the tile is a row (the column tile keeps its old look and its old fields)
 const asRow = (p) => p.tileLayout === "row" || p.tileLayout === "valueFirst";
@@ -320,7 +321,9 @@ export const kpi = defineUI({
             }
             const lw = numOr(this.p.sparkWidth, 1.5);
             if (kind === "bars") {
-                const bw = Math.max(1, sp.w / n * 0.7), base = toY(Math.max(lo, Math.min(hi, 0)));
+                // as wide as the usual distance between the points (the median: a hole in the data does not widen them into each other)
+                const step = typicalStep(this._dec.outX, 0, n), usual = Number.isFinite(step) ? toX(x0 + step) - toX(x0) : sp.w / n;
+                const bw = Math.max(1, usual * 0.7), base = toY(Math.max(lo, Math.min(hi, 0)));
                 ctx.fillStyle = color;
                 for (let i = 0; i < n; i++) { const x = toX(this._dec.outX[i]), y = toY(this._dec.outY[i]); ctx.fillRect(x - bw / 2, Math.min(y, base), bw, Math.max(1, Math.abs(base - y))); }
             } else {

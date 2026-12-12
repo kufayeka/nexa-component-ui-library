@@ -323,7 +323,7 @@ export const CHART_CSS = css`
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        color: var(--fg-subtle, #8e8e8e);
+        color: var(--fg-muted, #6f6f6f);
         font-size: var(--fs-label, 12px);
         pointer-events: none;
         gap: 6px;

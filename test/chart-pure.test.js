@@ -13,7 +13,7 @@ function load(file) {
     const names = [...src.matchAll(/^export (?:var|let|const|function|class) (\w+)/gm)].map((m) => m[1]);
     return new Function(src.replace(/^export /gm, '') + '\nreturn {' + names.join(',') + '};')();
 }
-const R = load('rows.js'), S = load('stack.js'), C = load('curves.js'), F = load('fit.js'), Q = load('spc-core.js'), A = load('axes.js'), G = load('gaps.js'), B = load('buffer.js');
+const R = load('rows.js'), S = load('stack.js'), C = load('curves.js'), F = load('fit.js'), Q = load('spc-core.js'), A = load('axes.js'), G = load('gaps.js'), B = load('buffer.js'), SP = load('spacing.js');
 
 let passed = 0;
 function ok(label, fn) { fn(); passed++; console.log('✔ ' + label); }
@@ -420,6 +420,21 @@ ok('loadArray: a null / undefined / "" y is a break (never a 0), a 0 is a point;
     assert.deepStrictEqual(b.breaksKept(), [2000, 3000, 4000, 6000], 'a break at 500 is before the first point');
     b.loadArray([{ x: 1, y: 1 }]);
     assert.deepStrictEqual(b.breaksKept(), [], 'a new load starts clean');
+});
+
+ok('typicalStep: the median distance between points; a hole (a hidden tab) or a burst (timers fired at once) does not move it', () => {
+    const steady = Array.from({ length: 30 }, (_, i) => i * 1000);
+    assert.strictEqual(SP.typicalStep(steady), 1000);
+    // a hole of 20 s in the middle: the average would be 1.6 s, the median stays 1 s
+    const hole = steady.slice(0, 10).concat(steady.slice(10).map((x) => x + 20000));
+    assert.strictEqual(SP.typicalStep(hole), 1000);
+    // four points 2 ms apart: the smallest would be 2 ms, the median stays 1 s
+    const burst = steady.slice(0, 15).concat([14002, 14004, 14006, 14008]).concat(steady.slice(15).map((x) => x + 10));
+    assert.strictEqual(SP.typicalStep(burst), 1000);
+    // the same time twice says nothing; one point or none: NaN; a window of the array
+    assert.strictEqual(SP.typicalStep([0, 0, 500, 500, 1000]), 500);
+    assert.ok(Number.isNaN(SP.typicalStep([5])) && Number.isNaN(SP.typicalStep([])) && Number.isNaN(SP.typicalStep([3, 3, 3])));
+    assert.strictEqual(SP.typicalStep(Float64Array.from([0, 10, 20, 1000, 1010]), 0, 3), 10);
 });
 
 console.log(`\n${passed} passed\nALL OK`);

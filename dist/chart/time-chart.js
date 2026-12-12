@@ -746,7 +746,9 @@ export class TimeChartElement extends ChartElement {
         if (!box || w <= 0 || h <= 0) return null;
         const rect = box.getBoundingClientRect();
         const sx = rect.width > 0 ? w / rect.width : 1, sy = rect.height > 0 ? h / rect.height : 1;
-        const m = this._scale && this._scale.m ? this._scale.m : this.getPlotMetrics(w, h);
+        // a chart that keeps its own geometry (the Area chart: a _scale without .m, no getPlotMetrics) has its plot box in _scale itself; before its first draw there is none
+        const m = this._scale && this._scale.m ? this._scale.m : typeof this.getPlotMetrics === "function" ? this.getPlotMetrics(w, h) : this._scale;
+        if (!m) return null;
         return { box, rect: { width: w, height: h }, m, sx, px: (e.clientX - rect.left) * sx, py: (e.clientY - rect.top) * sy };
     }
 

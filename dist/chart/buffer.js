@@ -15,7 +15,7 @@ const LOD_BLOCK = 1 << LOD_SHIFT;
 
 export class TimeSeriesRingBuffer {
     constructor(capacity = 10000) {
-        this.capacity = Math.max(50, capacity);
+        this.capacity = Math.max(10, capacity);
         this.x = new Float64Array(this.capacity);
         this.y = new Float64Array(this.capacity);
         this.head = 0;
@@ -119,7 +119,7 @@ export class TimeSeriesRingBuffer {
     }
 
     setCapacity(newCapacity) {
-        newCapacity = Math.max(50, newCapacity);
+        newCapacity = Math.max(10, newCapacity);
         if (newCapacity === this.capacity) return;
         const newX = new Float64Array(newCapacity);
         const newY = new Float64Array(newCapacity);
