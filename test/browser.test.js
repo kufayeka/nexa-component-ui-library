@@ -360,7 +360,8 @@ withHarness({
         assert.deepStrictEqual((await events('message')).pop().data, { echo: { ping: 1 } });
         // Set parameters: loaded again with them
         await js('NexaTest.wc("ifr").setParams({ line: 3, shift: "B" })'); await settle();
-        await until(async () => (await events('load')).length >= 2);
+        // wait for THE load with the new parameters: earlier loads (the sandbox changes) are already in the list, so waiting for a count would pass at once and read an old one
+        await until(async () => /line=3&shift=B$/.test(((await events('load')).slice(-1)[0] || {}).url || ''));
         assert.ok(/line=3&shift=B$/.test((await events('load')).pop().url), 'the new parameters');
         // Reload, Open URL
         const n = (await events('load')).length;
@@ -442,6 +443,20 @@ withHarness({
 
         const badge = await js(`${q('dt-test', '.tz-badge')}.textContent.trim()`);
         assert.strictEqual(badge, 'UTC', 'displays UTC badge in UTC mode');
+    });
+
+    await ok('Date Time / Date Range: opening the calendar does not make the field taller (the flyout is in the top layer, not a child that overflows it)', async () => {
+        for (const id of ['datetime', 'daterange']) {
+            await mount('fly-' + id, id, {}, { width: 300, height: 40 });
+            const size = () => js(`(function () { var w = NexaTest.wc("fly-${id}"); return { sh: w.scrollHeight, box: w.renderRoot.querySelector(".box").getBoundingClientRect().height }; })()`);
+            const before = await size();
+            await js(`NexaTest.wc("fly-${id}").openPopover()`); await settle();
+            const pop = await js(`(function () { var p = NexaTest.wc("fly-${id}").renderRoot.querySelector(".popover, .daterange-popover"); var b = p.getBoundingClientRect(); return { open: p.matches(":popover-open"), top: b.top, h: b.height }; })()`);
+            assert.ok(pop.open && pop.h > 100, id + ': the flyout is open');
+            assert.deepStrictEqual(await size(), before, id + ': the field keeps its height (scrollHeight too) while the calendar is open');
+            // a top-layer flyout covers whatever is under it, so the next test would click on it
+            await js(`NexaTest.wc("fly-${id}").closePopover()`); await settle();
+        }
     });
 
     await ok('Date Range: dual calendar selection, start and end bindings, presets and UTC formatting', async () => {

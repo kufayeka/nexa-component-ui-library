@@ -27,7 +27,7 @@ const PAGINATION_CSS = css`
     .pag-left, .pag-right {
         display: flex; align-items: center; height: 100%; min-height: inherit;
     }
-    .pag-left { gap: 12px; flex-wrap: wrap; }
+    .pag-left { gap: 12px; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; }
     .pag-right { justify-content: flex-end; }
 
     .pag-label {
@@ -35,6 +35,7 @@ const PAGINATION_CSS = css`
     }
 
     .pag-range {
+        flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
         font-size: var(--fs); color: var(--fg); white-space: nowrap;
     }
     .pag-range .num {
@@ -109,10 +110,10 @@ const PAGINATION_CSS = css`
 
 export const pagination = defineUI({
     ...common,
-    id: PREFIX + "pagination",
+    id: PREFIX + "pagination", textCase: "none",
     label: "Pagination",
     icon: "fa fa-list-ol",
-    size: { w: 560, h: 48 },
+    size: { w: 660, h: 48 },
     help: "IBM Carbon-inspired Pagination bar: items per page selector, item range summary, page jump selector, and previous/next page navigation buttons.",
     properties: {
         variant: {

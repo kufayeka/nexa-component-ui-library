@@ -76,6 +76,10 @@ A colour family from the app's theme (the Theme tab, under Colors): primary, gra
 
 How round the corners are. By default it follows the theme's medium radius (the token `radii.md`); you can type a number of pixels, or bind it to another token. Not every control has it: the Checkbox, the Switch, the Rating, the Radio Group and the Slider do not.
 
+### Text case (`textCase`)
+
+How the words the control *shows* look: *As typed* (the default), *UPPERCASE*, *lowercase* or *Capitalize* (the first letter of each word is a capital). It changes only the look, never the data behind it, so a label that is stored as `pump 1` and shown as `PUMP 1` is still `pump 1` everywhere else. Like the other settings it can be bound, so a variable can switch it. The Button, the Checkbox and the Switch have it, and so do the display components outside the Form (Text, Heading, Stat and others). A unit is never changed: `kW` stays `kW`.
+
 ### Direction (`orientation`)
 
 Only on the Radio Group: the options laid out in a *Row* or in a *Column*.

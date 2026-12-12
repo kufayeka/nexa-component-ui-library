@@ -6,7 +6,7 @@ import { FieldController, FormWatcher, html, css, nothing, zag } from "../../nex
 import {
     CATEGORY_FORM, PREFIX, BASE_CSS, UIElement, field, FIELD_PROPS, FIELD_PARTS, CSS_GROUP, part,
     sizeProp, paletteProp, variantProp, radiusProp, disabledProp, iconProp, icon, spinner, starIcon,
-    VALUE_IO, VALUE_EVENTS, ValueState, OPTION_PROPS, OPTION_INPUT, optionsOf, parseValue, num, defineUI } from "./core.js";
+    VALUE_IO, VALUE_EVENTS, ValueState, OPTION_PROPS, OPTION_INPUT, optionsOf, parseValue, num, defineUI, applyValueCase, VALUE_CASE_PROP } from "./core.js";
 
 const { ZagController, spread } = zag;
 const CAPS = { resizable: true, rotatable: false, flippable: false, lockable: true };
@@ -53,7 +53,7 @@ const BUTTON_CSS = css`
 `;
 export const button = defineUI({
     ...common,
-    id: PREFIX + "button", label: "Button", icon: "fa fa-hand-pointer-o", size: { w: 120, h: 40 },
+    id: PREFIX + "button", textCase: "none", label: "Button", icon: "fa fa-hand-pointer-o", size: { w: 120, h: 40 },
     help: "A button. On Click (Logic), and optionally writes a value on click (Data).",
     properties: {
         text: { type: "string", default: "Button", group: "Content", label: "Text" },
@@ -197,9 +197,30 @@ class TextFieldView extends UIElement {
     updated(changed) { super.updated(changed); this.field.sync(this.control); }
     inputType() { return "text"; }
     tools() { return nothing; }
+    get countsTyping() { return false; }
+    /**
+     * "Case of what is typed": the text in the box is changed as it is typed or pasted, before the field controller reads it, so what is
+     * checked and written is already in the chosen case. The caret stays where the person was typing (the text before it is transformed on
+     * its own to find the new caret). Not while an IME is composing: changing the text then would break the composition.
+     */
+    applyTypedCase(e) {
+        const mode = this.p.valueCase, el = e && e.target;
+        if (!mode || mode === "none" || !el || e.isComposing) return;
+        const before = el.value, after = applyValueCase(before, mode);
+        if (after === before) return;
+        const at = el.selectionStart;
+        el.value = after;
+        if (at !== null && at !== undefined) { const n = applyValueCase(before.slice(0, at), mode).length; el.setSelectionRange(n, n); }
+    }
     render() {
         const f = this.field, p = this.p;
-        const on = { focus: f.onFocus, blur: f.onBlur, input: f.onInput, keydown: f.onKeyDown };
+        // typing does not redraw a field by itself (only a change of its message does); a character counter reads the text in tools(), so it asks for the redraw
+        const input = (e) => {
+            this.applyTypedCase(e);
+            f.onInput(e);
+            if (this.countsTyping) this.requestUpdate();
+        };
+        const on = { focus: f.onFocus, blur: f.onBlur, input, keydown: f.onKeyDown };
         const ph = p.placeholder || (f.opts.sensitive && this.isEditor && !f.value ? "••••••••" : "");
         const ctl = f.opts.multiline
             ? html`<textarea part="control" aria-label="${p.label || nothing}" placeholder="${ph}" maxlength="${f.maxLength || nothing}" ?disabled="${p.disabled}" ?readonly="${p.readonly}"
@@ -221,6 +242,7 @@ export const input = defineUI({
     id: PREFIX + "input", label: "Input", icon: "fa fa-i-cursor", size: { w: 220, h: 40 },
     properties: textProps("text", {
         inputType: { type: "enum", default: "text", group: "Display", label: "Kind", options: ["text", "email", "url", "tel", "search"].map((v) => ({ value: v, label: v })) },
+        valueCase: VALUE_CASE_PROP,
         clearable: { type: "boolean", default: false, group: "Display", label: "Clear button (×)" }
     }),
     events: FieldController.events(), states: TEXT_STATES, parts: textParts,
@@ -242,11 +264,13 @@ export const textarea = defineUI({
     outputs: { value: { ...textIO.outputs.value, help: "Written on Ctrl+Enter (Enter = a new line) or on leaving it. Empty = back to Value (read)." } },
     properties: textProps("text", {
         commitOnBlur: { type: "boolean", default: true, group: "Behaviour", label: "Write when it loses focus" },
+        valueCase: VALUE_CASE_PROP,
         showCount: { type: "boolean", default: false, group: "Display", label: "Character count (with a max length)" }
     }),
     events: FieldController.events(), states: TEXT_STATES, parts: textParts,
     view: class extends TextFieldView {
         field = new FieldController(this, { codec: "text", multiline: true });
+        get countsTyping() { return !!this.p.showCount; }
         tools() {
             const f = this.field;
             if (!this.p.showCount || !f.maxLength) return nothing;
@@ -381,7 +405,7 @@ class BoolView extends UIElement {
 }
 export const checkbox = defineUI({
     ...common, ...boolIO,
-    id: PREFIX + "checkbox", label: "Checkbox", icon: "fa fa-check-square-o", size: { w: 160, h: 32 },
+    id: PREFIX + "checkbox", textCase: "none", label: "Checkbox", icon: "fa fa-check-square-o", size: { w: 160, h: 32 },
     properties: Object.assign(boolProps("Checkbox", [{ value: "neutral", label: "Neutral" }, { value: "brand", label: "Palette" }], "neutral"), {
         indeterminate: { type: "boolean", default: false, group: "Content", label: "Indeterminate (–) while unchecked" }
     }),
@@ -390,7 +414,7 @@ export const checkbox = defineUI({
 });
 export const switchControl = defineUI({
     ...common, ...boolIO,
-    id: PREFIX + "switch", label: "Switch", icon: "fa fa-toggle-on", size: { w: 160, h: 32 },
+    id: PREFIX + "switch", textCase: "none", label: "Switch", icon: "fa fa-toggle-on", size: { w: 160, h: 32 },
     properties: Object.assign(boolProps("Switch", [{ value: "solid", label: "Solid" }], "solid"), { colorPalette: paletteProp("green") }),
     events: VALUE_EVENTS, parts: Object.assign({}, FIELD_PARTS, { text: part("Its text", "text") }),
     view: class extends BoolView { static palette = "green"; kind() { return "switch"; } }
@@ -447,7 +471,7 @@ class ChoiceView extends UIElement {
 }
 export const radioGroup = defineUI({
     ...common, ...choiceIO,
-    id: PREFIX + "radio-group", label: "Radio Group", icon: "fa fa-dot-circle-o", size: { w: 260, h: 40 },
+    id: PREFIX + "radio-group", label: "Radio Group", icon: "fa fa-dot-circle-o", size: { w: 300, h: 40 },
     properties: choiceProps({
         orientation: { type: "enum", default: "horizontal", group: "Style", label: "Direction", style: "segmented", options: [{ value: "horizontal", label: "Row" }, { value: "vertical", label: "Column" }] },
         variant: variantProp([{ value: "neutral", label: "Neutral" }, { value: "brand", label: "Palette" }], "neutral")
@@ -635,7 +659,8 @@ const SLIDER_CSS = css`
     .top { display: flex; align-items: flex-end; gap: var(--gap); }
     .top .label { flex: 1 1 auto; }
     .row { flex: 1 1 auto; min-height: 24px; display: flex; align-items: center; gap: var(--px); }
-    .out { flex: 0 0 auto; min-width: calc(var(--h) * 1.6); height: var(--h); max-height: 100%; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
+    .out-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .out { flex: 0 1 auto; max-width: 45%; box-sizing: border-box; min-width: calc(var(--h) * 1.6); height: var(--h); max-height: 100%; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
         background: var(--bg-subtle); border-bottom: 1px solid var(--bd-strong); border-radius: var(--r) var(--r) 0 0; color: var(--fg); }
     .root { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
     .control { position: relative; display: flex; align-items: center; height: calc(var(--icon) + 8px); cursor: pointer; touch-action: none; }
@@ -699,7 +724,7 @@ export const slider = defineUI({
                         </div>
                         ${marks.length ? html`<div ${spread(api.getMarkerGroupProps())} class="markers">${marks.map((m) => html`<span ${spread(api.getMarkerProps({ value: m }))} class="marker">${m}</span>`)}</div>` : nothing}
                     </div>
-                    ${p.showValue ? html`<span class="out num" part="value">${shown}</span>` : nothing}
+                    ${p.showValue ? html`<span class="out num" part="value"><span class="out-t">${shown}</span></span>` : nothing}
                 </div>
                 ${err || p.helperText ? html`<div class="helper ${err ? "error" : ""}" part="helper">${err || p.helperText}</div>` : nothing}
             </div>`;

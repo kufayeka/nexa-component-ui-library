@@ -53,13 +53,13 @@ class TextView extends UIElement {
     }
 }
 export const text = defineUI({
-    ...common, id: PREFIX + "text", label: "Text", icon: "fa fa-font", size: { w: 240, h: 44 },
+    ...common, id: PREFIX + "text", textCase: "none", label: "Text", icon: "fa fa-font", size: { w: 240, h: 44 },
     properties: typeProps("The quick brown fox jumps over the lazy dog.", "sm", "normal", "fg"),
     parts: { root: part("Root", "root"), text: part("The text", "text") },
     view: class extends TextView { tag() { return "p"; } }
 });
 export const heading = defineUI({
-    ...common, id: PREFIX + "heading", label: "Heading", icon: "fa fa-header", size: { w: 280, h: 40 },
+    ...common, id: PREFIX + "heading", textCase: "none", label: "Heading", icon: "fa fa-header", size: { w: 280, h: 40 },
     properties: Object.assign(typeProps("Heading", "3xl", "normal", "fg"), {
         lineHeight: { type: "number", default: "{token:lineHeights.shorter}", tokens: "lineHeights", min: 0.5, step: 0.05, group: "Style", label: "Line height" },
         fontFamily: { type: "string", default: "{token:fonts.heading}", tokens: "fonts", group: "Style", label: "Font" }
@@ -82,7 +82,7 @@ const CHIP_CSS = css`
     :host([data-size="xs"]) .chip { height: 18px; padding: 0 6px; }
     :host([data-size="md"]) .chip { height: 32px; padding: 0 12px; font-size: var(--fs); letter-spacing: 0.16px; }
     :host([data-size="lg"]) .chip, :host([data-size="xl"]) .chip { height: 40px; padding: 0 16px; font-size: var(--fs); letter-spacing: 0.16px; }
-    .badge .chip { font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
+    .badge .chip { font-weight: 600; letter-spacing: 0.08em; font-size: 11px; }
     .chip .icon svg { width: 12px; height: 12px; }
     .chip .txt { overflow: hidden; text-overflow: ellipsis; }
     :host([data-variant="solid"]) .chip { background: var(--cp-solid); color: var(--cp-contrast); }
@@ -103,7 +103,7 @@ const chipProps = (textDefault, palette) => ({
     size: sizeProp("sm"), colorPalette: paletteProp(palette), radius: radiusProp("full")
 });
 export const badge = defineUI({
-    ...common, id: PREFIX + "badge", label: "Badge", icon: "fa fa-certificate", size: { w: 90, h: 28 },
+    ...common, id: PREFIX + "badge", textCase: "upper", label: "Badge", icon: "fa fa-certificate", size: { w: 90, h: 28 },
     properties: Object.assign(chipProps("Badge", "gray"), { radius: radiusProp("sm") }),
     parts: { chip: part("The badge", "chip") },
     view: class extends UIElement {
@@ -116,7 +116,7 @@ export const badge = defineUI({
     }
 });
 export const tag = defineUI({
-    ...common, id: PREFIX + "tag", label: "Tag", icon: "fa fa-tag", size: { w: 110, h: 32 },
+    ...common, id: PREFIX + "tag", textCase: "none", label: "Tag", icon: "fa fa-tag", size: { w: 110, h: 32 },
     properties: Object.assign(chipProps("Tag", "gray"), {
         closable: { type: "boolean", default: false, group: "Behaviour", label: "× to close it (On Close)" },
         hideOnClose: { type: "boolean", default: true, group: "Behaviour", label: "Hides itself when closed", visibleWhen: (p) => !!p.closable }
@@ -164,7 +164,7 @@ const CARD_CSS = css`
     .act.secondary:hover { background: var(--nexa-colors-gray-600, #525252); }
 `;
 export const card = defineUI({
-    ...common, id: PREFIX + "card", label: "Card", icon: "fa fa-id-card-o", size: { w: 300, h: 220 },
+    ...common, id: PREFIX + "card", textCase: "none", label: "Card", icon: "fa fa-id-card-o", size: { w: 300, h: 220 },
     help: "A card: an image, a title, text and up to two actions. For a card holding other components, use a frame (auto layout) with a fill / stroke / radius from the theme.",
     properties: {
         image: { type: "asset", default: "", group: "Content", label: "Image (top)" },
@@ -277,13 +277,15 @@ const STAT_CSS = css`
     .unit { color: var(--fg-muted); font-size: 0.93em; }
     .help { display: flex; align-items: center; gap: 6px; font-size: var(--fs-label); letter-spacing: 0.32px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; }
     .chg { display: inline-flex; align-items: center; gap: 2px; font-family: var(--mono); letter-spacing: 0; }
+    /* the number, its unit and its change are data, not words: a text case never touches them (kW must stay kW) */
+    :host([data-case]) .val, :host([data-case]) .unit, :host([data-case]) .chg { text-transform: none; }
     .chg.good { color: var(--nexa-colors-fg-success, #198038); }
     .chg.bad { color: var(--nexa-colors-fg-error, #da1e28); }
     .chg .icon svg { width: 1em; height: 1em; }
     .unknown { color: var(--fg-subtle); }
 `;
 export const stat = defineUI({
-    ...common, id: PREFIX + "stat", label: "Stat", icon: "fa fa-line-chart", size: { w: 200, h: 96 },
+    ...common, id: PREFIX + "stat", textCase: "none", label: "Stat", icon: "fa fa-line-chart", size: { w: 200, h: 96 },
     help: "A value with its label, unit, and a change up / down. Bind Value (or Data → Value) to a tag.",
     properties: {
         label: { type: "string", default: "Throughput", group: "Content", label: "Label" },
@@ -345,7 +347,7 @@ const ALERT_CSS = css`
     .close:focus-visible { outline: 2px solid var(--ring); }
 `;
 export const alert = defineUI({
-    ...common, id: PREFIX + "alert", label: "Alert", icon: "fa fa-exclamation-circle", size: { w: 360, h: 72 },
+    ...common, id: PREFIX + "alert", textCase: "none", label: "Alert", icon: "fa fa-exclamation-circle", size: { w: 360, h: 72 },
     properties: {
         status: { type: "enum", default: "info", group: "Content", label: "Status", options: ["info", "success", "warning", "error", "neutral"] },
         title: { type: "string", default: "Heads up", group: "Content", label: "Title" },
@@ -383,8 +385,8 @@ export const alert = defineUI({
 const PROGRESS_CSS = css`
     .pw { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
     .top { display: flex; justify-content: space-between; gap: var(--gap); font-size: var(--fs-label); letter-spacing: 0.32px; }
-    .top .lbl { color: var(--fg-muted); }
-    .top .out { color: var(--fg); font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+    .top .lbl { color: var(--fg-muted); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .top .out { flex: 0 0 auto; color: var(--fg); font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
     .track { position: relative; width: 100%; height: var(--thick); border-radius: var(--r); background: var(--bg-muted); overflow: hidden; }
     :host([data-variant="subtle"]) .track { background: var(--cp-subtle); }
     .bar { position: absolute; top: 0; bottom: 0; left: 0; background: var(--cp-solid); border-radius: inherit; transition: width var(--nexa-durations-moderate, 240ms) var(--ease); }
@@ -401,7 +403,7 @@ const PROGRESS_CSS = css`
     .circle .mid { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 `;
 export const progress = defineUI({
-    ...common, id: PREFIX + "progress", label: "Progress", icon: "fa fa-tasks", size: { w: 240, h: 36 },
+    ...common, id: PREFIX + "progress", textCase: "none", label: "Progress", icon: "fa fa-tasks", size: { w: 240, h: 36 },
     properties: {
         value: { type: "number", default: 60, group: "Data", label: "Value (static; Data → Value (read) wins)" },
         min: { type: "number", default: 0, group: "Data", label: "Min" },
@@ -451,11 +453,13 @@ export const progress = defineUI({
 });
 
 const SPINNER_CSS = css`
+    .sw-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sw .sp { flex: 0 0 auto; }
     .sw { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; gap: var(--gap); color: var(--fg-muted); }
     .sp { height: min(100%, calc(var(--icon) * 2)); aspect-ratio: 1; border-radius: 50%; border: var(--thk) solid var(--bg-muted); border-top-color: var(--c); animation: nx-ui-spin var(--speed) linear infinite; }
 `;
 export const spinnerComponent = defineUI({
-    ...common, id: PREFIX + "spinner", label: "Spinner", icon: "fa fa-spinner", size: { w: 40, h: 40 },
+    ...common, id: PREFIX + "spinner", textCase: "none", label: "Spinner", icon: "fa fa-spinner", size: { w: 40, h: 40 },
     properties: {
         label: { type: "string", default: "", group: "Content", label: "Text next to it" },
         color: { type: "color", default: "{token:colors.primary.solid}", group: "Style", label: "Colour" },
@@ -468,7 +472,7 @@ export const spinnerComponent = defineUI({
         static styles = [BASE_CSS, SPINNER_CSS];
         render() {
             const p = this.p;
-            return html`<div class="sw" role="status" aria-label="${p.label || "Loading"}"><span class="sp" part="spinner" style="--thk:${px(p.thickness, 3)};--c:${p.color || "currentColor"};--speed:${num(p.speed, 700)}ms"></span>${p.label ? html`<span>${p.label}</span>` : nothing}</div>`;
+            return html`<div class="sw" role="status" aria-label="${p.label || "Loading"}"><span class="sp" part="spinner" style="--thk:${px(p.thickness, 3)};--c:${p.color || "currentColor"};--speed:${num(p.speed, 700)}ms"></span>${p.label ? html`<span class="sw-lbl" title="${p.label}">${p.label}</span>` : nothing}</div>`;
         }
     }
 });
@@ -518,10 +522,10 @@ const SEP_CSS = css`
     .sep.vertical .line { border-top-width: 0; border-left-width: var(--thk); align-self: stretch; }
     .sep.vertical .line { width: 0; }
     .sep.start .line:first-child, .sep.end .line:last-child { flex: 0 0 12px; }
-    .lbl { flex: 0 0 auto; font-size: 0.86em; white-space: nowrap; }
+    .lbl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 0.86em; white-space: nowrap; }
 `;
 export const separator = defineUI({
-    ...common, id: PREFIX + "separator", label: "Separator", icon: "fa fa-minus", size: { w: 240, h: 16 },
+    ...common, id: PREFIX + "separator", textCase: "none", label: "Separator", icon: "fa fa-minus", size: { w: 240, h: 16 },
     properties: {
         orientation: { type: "enum", default: "horizontal", group: "Style", label: "Direction", style: "segmented", options: [{ value: "horizontal", label: "Across" }, { value: "vertical", label: "Down" }] },
         variant: variantProp(["solid", "dashed", "dotted"].map((v) => ({ value: v, label: v })), "solid"),
@@ -536,7 +540,7 @@ export const separator = defineUI({
         render() {
             const p = this.p, style = `--thk:${px(p.thickness, 1)};--c:${p.color || "currentColor"};--style:${p.variant || "solid"}`;
             return html`<div class="sep ${p.orientation === "vertical" ? "vertical" : ""} ${p.label ? p.labelPosition || "center" : ""}" role="separator" aria-orientation="${p.orientation || "horizontal"}" style="${style}">
-                <span class="line" part="line"></span>${p.label ? html`<span class="lbl" part="label">${p.label}</span><span class="line" part="line"></span>` : nothing}
+                <span class="line" part="line"></span>${p.label ? html`<span class="lbl" part="label" title="${p.label}">${p.label}</span><span class="line" part="line"></span>` : nothing}
             </div>`;
         }
     }
@@ -552,7 +556,7 @@ const EMPTY_CSS = css`
     .act:hover { background: color-mix(in srgb, var(--cp-solid) 86%, #000); }
 `;
 export const emptyState = defineUI({
-    ...common, id: PREFIX + "empty-state", label: "Empty State", icon: "fa fa-inbox", size: { w: 320, h: 220 },
+    ...common, id: PREFIX + "empty-state", textCase: "none", label: "Empty State", icon: "fa fa-inbox", size: { w: 320, h: 220 },
     properties: {
         icon: iconProp("Icon", "inbox"),
         title: { type: "string", default: "No data yet", group: "Content", label: "Title" },
@@ -587,7 +591,7 @@ const TIMELINE_CSS = css`
     .ct { flex: 1 1 auto; min-width: 0; padding-bottom: calc(var(--gap) * 2); }
     .row { display: flex; justify-content: space-between; gap: var(--gap); }
     .ttl { font-weight: 600; }
-    .time { color: var(--fg-subtle); font-size: var(--fs-label); font-family: var(--mono); white-space: nowrap; }
+    .time { color: var(--fg-muted); font-size: var(--fs-label); font-family: var(--mono); white-space: nowrap; }
     .desc { color: var(--fg-muted); white-space: pre-wrap; }
 `;
 export const timeline = defineUI({
@@ -629,15 +633,15 @@ export const timeline = defineUI({
 });
 
 const FIELDSET_CSS = css`
-    fieldset { width: 100%; height: 100%; margin: 0; padding: calc(var(--px) * 0.75); border: 1px solid transparent; border-radius: var(--r); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    fieldset { width: 100%; height: 100%; margin: 0; padding: calc(var(--px) * 0.75); border: 1px solid transparent; border-radius: var(--r); display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow: hidden; box-sizing: border-box; }
     :host([data-variant="outline"]) fieldset { border-color: var(--bd); }
     :host([data-variant="subtle"]) fieldset { background: var(--bg-subtle); }
-    legend { padding: 0 6px; font-size: var(--fs-label); letter-spacing: 0.32px; color: var(--fg-muted); }
-    .desc { color: var(--fg-muted); }
+    legend { padding: 0 6px; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); letter-spacing: 0.32px; color: var(--fg-muted); }
+    .desc { min-height: 0; overflow: auto; overflow-wrap: anywhere; color: var(--fg-muted); }
     .err { color: var(--err); }
 `;
 export const fieldset = defineUI({
-    ...common, id: PREFIX + "fieldset", label: "Fieldset", icon: "fa fa-object-group", size: { w: 320, h: 200 },
+    ...common, id: PREFIX + "fieldset", textCase: "none", label: "Fieldset", icon: "fa fa-object-group", size: { w: 320, h: 200 },
     help: "A group box with a legend: put form controls on it (drawn behind them). For controls that move with it, use a frame and this as its background.",
     properties: {
         legend: { type: "string", default: "Details", group: "Content", label: "Legend" },

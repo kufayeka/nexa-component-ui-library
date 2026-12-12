@@ -31,6 +31,39 @@ export const variantProp = (options, d) => ({ type: "enum", default: d, options,
 export const radiusProp = (d = "md") => ({ type: "number", default: `{token:radii.${d}}`, tokens: "radii", min: 0, unit: "px", group: "Style", label: "Corner radius" });
 export const disabledProp = () => ({ type: "boolean", default: false, group: "Behaviour", label: "Disabled" });
 
+// The letter case of the words a component SHOWS (CSS text-transform: the data is never touched). The four options are the same
+// everywhere; only the default differs (a Badge keeps its UPPERCASE look, everything else shows the text as it was typed).
+export const TEXT_CASES = [
+    { value: "none", label: "As typed" }, { value: "upper", label: "UPPERCASE" },
+    { value: "lower", label: "lowercase" }, { value: "capitalize", label: "Capitalize" }
+];
+
+/**
+ * The letter case of what a person TYPES (not what a component shows): the text itself changes, so this is what gets written.
+ * "capitalize" here is a real title case: every word starts with a capital and the rest of it is lower case ("hELLO wORLD" -> "Hello World").
+ * A word starts after a space, a dash, a slash, an underscore, a dot or an opening bracket.
+ */
+export function applyValueCase(text, mode) {
+    const s = String(text === undefined || text === null ? "" : text);
+    if (mode === "upper") return s.toLocaleUpperCase();
+    if (mode === "lower") return s.toLocaleLowerCase();
+    if (mode === "capitalize") return s.toLocaleLowerCase().replace(/(^|[\s\-–/_.(])(\p{L})/gu, (m, lead, ch) => lead + ch.toLocaleUpperCase());
+    return s;
+}
+
+export const VALUE_CASE_PROP = {
+    type: "enum", default: "none", group: "Data", label: "Case of what is typed",
+    options: [
+        { value: "none", label: "As typed" }, { value: "upper", label: "UPPERCASE" },
+        { value: "lower", label: "lowercase" }, { value: "capitalize", label: "Title Case" }
+    ],
+    help: "Changes the TEXT while it is typed or pasted, so the value that is written is changed too (unlike Text case, which only changes how a shown word looks). A value that arrives from a tag is not changed."
+};
+export const textCaseProp = (d = "none") => ({
+    type: "enum", default: d, options: TEXT_CASES, group: "Style", label: "Text case",
+    help: "Changes only how the words look, never the data behind them. Numbers and units are never changed (kW stays kW). Capitalize turns the first letter of every word into a capital and leaves the rest as it is."
+});
+
 // The field around a form control (Chakra's Field): a label, a helper line, an error.
 export const FIELD_PROPS = {
     label: { type: "string", default: "", group: "Field", label: "Label" },
@@ -69,8 +102,11 @@ export function defineUI(def) {
         else { const key = k; css[k].visibleWhen = (p) => typeof p[key] === "string" && p[key].trim() !== ""; }
         if (!(k in properties)) properties[k] = css[k];
     });
+    // `textCase: "none"` in a definition is shorthand for the shared "Text case" prop with that default.
+    if (def.textCase !== undefined && !("textCase" in properties)) properties.textCase = textCaseProp(def.textCase);
     const out = Object.assign({}, def, { properties });
     delete out.cssGroup;
+    delete out.textCase;
     return defineComponent(out);
 }
 
@@ -115,6 +151,11 @@ export const BASE_CSS = css`
     :host([data-size="sm"]) { --fs: var(--nexa-fontSizes-sm, 14px); --h: 32px; --px: 12px; --gap: 6px; --icon: 14px; }
     :host([data-size="lg"]) { --fs: var(--nexa-fontSizes-md, 16px); --h: 48px; --px: 16px; --gap: 10px; --icon: 18px; --fs-label: var(--nexa-fontSizes-sm, 14px); }
     :host([data-size="xl"]) { --fs: var(--nexa-fontSizes-md, 16px); --h: 64px; --px: 16px; --gap: 12px; --icon: 20px; --fs-label: var(--nexa-fontSizes-sm, 14px); }
+    /* Text case: text-transform is inherited, so one rule on the host reaches every word inside. Values and units opt out with .nocase. */
+    :host([data-case="upper"]) { text-transform: uppercase; }
+    :host([data-case="lower"]) { text-transform: lowercase; }
+    :host([data-case="capitalize"]) { text-transform: capitalize; }
+    :host([data-case]) .nocase { text-transform: none; }
     *, *::before, *::after { box-sizing: border-box; }
     .icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; }
     .icon svg { width: var(--icon); height: var(--icon); }
@@ -200,6 +241,7 @@ export class UIElement extends NexaElement {
         const p = this.p || {};
         this.setAttribute("data-size", p.size || "md");
         if (p.variant) this.setAttribute("data-variant", p.variant); else this.removeAttribute("data-variant");
+        if (p.textCase && p.textCase !== "none") this.setAttribute("data-case", p.textCase); else this.removeAttribute("data-case");
         applySemantic(this);
         applyPalette(this, p.colorPalette || this.constructor.palette || "primary");
         this._growBox();

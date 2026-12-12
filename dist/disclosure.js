@@ -186,7 +186,7 @@ export const accordion = defineUI({
 export const collapsible = defineUI({
     ...common,
     ...VALUE_IO,
-    id: PREFIX + "collapsible",
+    id: PREFIX + "collapsible", textCase: "none",
     label: "Collapsible",
     icon: "fa fa-caret-square-o-down",
     size: { w: 360, h: 200 },

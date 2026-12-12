@@ -160,6 +160,20 @@ function formatDateTemplate(date, format, isUtc) {
     return String(format || "YYYY-MM-DD HH:mm:ss").replace(tokens, (token) => map[token]);
 }
 
+// The calendar flyout lives in the browser's TOP LAYER (popover="manual"), placed with fixed coordinates under the box. As an absolute child it stuck out of the 40 px
+// field and made its frame grow / scroll (scrollHeight 40 -> 408) the moment the field was clicked; a top-layer element adds nothing to its ancestors' size.
+function placeFlyout(host, selector) {
+    const root = host.renderRoot, pop = root && root.querySelector(selector);
+    // a component taken off the page while its flyout is open (a screen change) updates once more after it is gone: showPopover() throws on a disconnected element
+    if (!pop || !host.isConnected || !pop.isConnected) return;
+    if (!pop.matches(":popover-open")) pop.showPopover();
+    const box = root.querySelector(".box").getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(4, Math.min(box.left, window.innerWidth - w - 4));
+    // under the field; above it when there is no room below and more room above
+    const below = box.bottom + 4, top = below + h > window.innerHeight && box.top - 4 - h >= 0 ? box.top - 4 - h : below;
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+}
+
 const DATETIME_CSS = css`
     .box {
         flex: 1 1 auto; min-height: var(--h); width: 100%; display: flex; align-items: center; gap: var(--gap); position: relative;
@@ -170,6 +184,8 @@ const DATETIME_CSS = css`
     .box:hover:not(.disabled):not(.readonly):not(.focused) { background: var(--bg-muted); }
     :host([data-variant="outline"]) .box { background: var(--bg); border: 1px solid var(--bd-strong); border-radius: var(--r); }
     :host([data-variant="flushed"]) .box { background: transparent; padding-left: 0; padding-right: 0; border-radius: 0; }
+    /* the icon button pulls itself out by the box padding; a flushed box has none, so it would stick out of the host by --px */
+    :host([data-variant="flushed"]) .icon-btn { margin-right: 0; }
     .box.focused, .box:focus-within { box-shadow: inset 0 0 0 2px var(--ring); border-bottom-color: transparent; }
     .box.invalid { box-shadow: inset 0 0 0 2px var(--err-bd); border-bottom-color: transparent; }
     .box.disabled { cursor: not-allowed; color: var(--fg-subtle); border-bottom-color: transparent; opacity: 0.6; }
@@ -205,7 +221,7 @@ const DATETIME_CSS = css`
 
     /* Popover flyout (Carbon style) */
     .popover {
-        position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000;
+        position: fixed; inset: auto; margin: 0; overflow: visible; color: var(--fg); z-index: 1000;
         background: var(--panel, #ffffff); border: 1px solid var(--bd); border-radius: var(--r);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); padding: 16px; min-width: 290px;
         display: flex; flex-direction: column; gap: 12px; box-sizing: border-box;
@@ -374,12 +390,17 @@ export const dateTime = defineUI({
         connectedCallback() {
             super.connectedCallback();
             document.addEventListener("click", this._onDocumentClick);
+            document.addEventListener("keydown", this._onKeyDown);
         }
 
         disconnectedCallback() {
             super.disconnectedCallback();
             document.removeEventListener("click", this._onDocumentClick);
+            document.removeEventListener("keydown", this._onKeyDown);
         }
+
+        // Escape closes the calendar, as it does in a select. On the document: a click on the text of a field that has no input focuses nothing, so the key would never reach the component
+        _onKeyDown = (e) => { if (e.key === "Escape" && this._isOpen) { e.stopPropagation(); this.closePopover(); } };
 
         _onDocumentClick(e) {
             if (!this._isOpen) return;
@@ -519,6 +540,7 @@ export const dateTime = defineUI({
         // a value that came from outside (a variable, a tag) is the form's value too
         updated(changed) {
             super.updated(changed);
+            if (this._isOpen) placeFlyout(this, ".popover");
             if (!this.member.joined) return;
             const v = this._formValue(), text = JSON.stringify(v);
             if (text !== this._reported) { this._reported = text; this.member.reported(v); }
@@ -530,7 +552,8 @@ export const dateTime = defineUI({
         }
 
         clear(quiet) {
-            this._localValue = null;
+            // "" and not null: null means "never touched", and an untouched field shows its Default value again, so a cleared field would fill itself back in
+            this._localValue = "";
             if (this.out.canWrite("value")) {
                 this.out.write("value", null).catch(() => { });
             }
@@ -647,7 +670,7 @@ export const dateTime = defineUI({
             const curS = isUtc ? cur.getUTCSeconds() : cur.getSeconds();
             const curMs = isUtc ? cur.getUTCMilliseconds() : cur.getMilliseconds();
 
-            return html`<div class="popover" part="popover" @click="${(e) => e.stopPropagation()}">
+            return html`<div class="popover" part="popover" popover="manual" @click="${(e) => e.stopPropagation()}">
                 ${hasDate ? html`
                     <div class="cal-header">
                         <span class="cal-title">${MONTH_NAMES_FULL[this._navMonth]} ${this._navYear}</span>
@@ -854,6 +877,8 @@ const DATERANGE_CSS = css`
     .box:hover:not(.disabled):not(.readonly):not(.focused) { background: var(--bg-muted); }
     :host([data-variant="outline"]) .box { background: var(--bg); border: 1px solid var(--bd-strong); border-radius: var(--r); }
     :host([data-variant="flushed"]) .box { background: transparent; padding-left: 0; padding-right: 0; border-radius: 0; }
+    /* the icon button pulls itself out by the box padding; a flushed box has none, so it would stick out of the host by --px */
+    :host([data-variant="flushed"]) .icon-btn { margin-right: 0; }
     .box.focused, .box:focus-within { box-shadow: inset 0 0 0 2px var(--ring); border-bottom-color: transparent; }
     .box.invalid { box-shadow: inset 0 0 0 2px var(--err-bd); border-bottom-color: transparent; }
     .box.disabled { cursor: not-allowed; color: var(--fg-subtle); border-bottom-color: transparent; opacity: 0.6; }
@@ -864,7 +889,7 @@ const DATERANGE_CSS = css`
     }
     .range-display-segment.placeholder { color: var(--fg-subtle); }
     .range-arrow {
-        flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--fg-subtle); user-select: none; padding: 0 4px;
+        flex: 0 1 auto; min-width: 0; max-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--fg-muted); user-select: none; padding: 0 4px;
     }
 
     .tz-badge {
@@ -891,9 +916,7 @@ const DATERANGE_CSS = css`
 
     /* Popover flyout (Carbon style dual calendar) */
     .daterange-popover {
-        position: absolute;
-        top: calc(100% + 4px);
-        left: 0;
+        position: fixed; inset: auto; margin: 0; overflow: visible; color: var(--fg);
         z-index: 1000;
 
         background: var(--panel, #ffffff);
@@ -1178,12 +1201,17 @@ export const dateRange = defineUI({
         connectedCallback() {
             super.connectedCallback();
             document.addEventListener("click", this._onDocumentClick);
+            document.addEventListener("keydown", this._onKeyDown);
         }
 
         disconnectedCallback() {
             super.disconnectedCallback();
             document.removeEventListener("click", this._onDocumentClick);
+            document.removeEventListener("keydown", this._onKeyDown);
         }
+
+        // Escape closes the calendar, as it does in a select. On the document: a click on the text of a field that has no input focuses nothing, so the key would never reach the component
+        _onKeyDown = (e) => { if (e.key === "Escape" && this._isOpen) { e.stopPropagation(); this.closePopover(); } };
 
         _onDocumentClick(e) {
             if (!this._isOpen) return;
@@ -1355,6 +1383,7 @@ export const dateRange = defineUI({
         // a value that came from outside (a variable, a tag) is the form's value too
         updated(changed) {
             super.updated(changed);
+            if (this._isOpen) placeFlyout(this, ".daterange-popover");
             if (!this.member.joined) return;
             const v = this._formValue(), text = JSON.stringify(v);
             if (text !== this._reported) { this._reported = text; this.member.reported(v); }
@@ -1378,8 +1407,9 @@ export const dateRange = defineUI({
         }
 
         clear(quiet) {
-            this._localStart = null;
-            this._localEnd = null;
+            // "" and not null: null means "never touched" and shows the Default start / end again (see the Date Time)
+            this._localStart = "";
+            this._localEnd = "";
             this._tempStart = null;
             this._tempEnd = null;
             this._pickingEnd = false;
@@ -1603,7 +1633,7 @@ export const dateRange = defineUI({
                 summary = `From ${formatDateTemplate(startD, fmt, isUtc)} (select end date)`;
             }
 
-            return html`<div class="daterange-popover" part="popover" @click="${(e) => e.stopPropagation()}">
+            return html`<div class="daterange-popover" part="popover" popover="manual" @click="${(e) => e.stopPropagation()}">
                 ${hasPresets ? html`
                     <div class="daterange-presets">
                         ${PRESETS.map((pr) => html`
