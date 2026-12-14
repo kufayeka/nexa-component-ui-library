@@ -35,8 +35,14 @@ withHarness({
     };
     const writes = (name) => js(`NexaTest.item(${JSON.stringify(name)}).writes.map(function (w) { return w[1]; })`);
     const events = (name, kind) => js(`NexaTest.item(${JSON.stringify(name)}).events.filter(function (e) { return e[0] === ${JSON.stringify(kind)}; }).map(function (e) { return e[1]; })`);
-    // a real mouse click in the middle of an element
+    // A real mouse click in the middle of an element. Every mount adds a slot, so by the later scenarios the page is taller than the
+    // window and the element has to be scrolled to. scrollIntoView({ block: "center" }) only centres what it CAN: an element inside the
+    // last window-height of the page stays wherever the end of the scroll leaves it, which left the combobox a few pixels from the
+    // bottom edge and its click never opened the list. One window of empty space below the slots means "centre" is always reachable,
+    // so a click lands in the middle of the element whatever ran before it.
     const clickAt = async (expr) => {
+        await js('(function () { if (!document.querySelector("[data-scroll-tail]")) { var t = document.createElement("div");'
+            + ' t.setAttribute("data-scroll-tail", "1"); t.style.height = window.innerHeight + "px"; document.body.appendChild(t); } return 1; })()');
         const r = await js(`(function () { var e = ${expr}; e.scrollIntoView({ block: "center" }); var b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
         for (const t of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x: r.x, y: r.y, button: 'left', buttons: t === 'mousePressed' ? 1 : 0, clickCount: 1 });
         await settle();
