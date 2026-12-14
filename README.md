@@ -90,9 +90,10 @@ The usual wiring: **On Submit** → API Call (or a Function) → Update Form **D
 - Each tab (Content → Tabs: value, label, icon, disabled) has its own **panel**, a panel of the page. Click a tab header on the canvas to show its panel, then drop components into it. Double click the panel for its auto layout, padding and fill.
 - **Value** is the value of the tab shown. Bind it (a variable, a tag) and it works both ways: the binding picks the tab, and a click writes the new value. **On Change** fires when the user switches tab.
 - Logic actions: **Show a tab** (`value`), **Next tab**, **Previous tab**.
-- Keyboard: ← → (↑ ↓ when the tabs are on the left), Home, End.
-- Variants: Line (Carbon), Contained (Carbon), Pills. Tabs on the top or on the left; *Fill the width* makes all tabs the same width.
-- **Too many tabs for the width** (the height, with the tabs on the left): they scroll by themselves (Style › *Scroll the tabs when they do not fit*, on by default). A button appears at the end that has more tabs behind it, the mouse wheel over the list moves it sideways (at an end, or with nothing to scroll, the page scrolls as usual), and the tab you choose (a click, the keys, Logic *Show a tab*) is always brought into view. With *Fill the width* a tab stays at least 96 px and the rest scroll, instead of many crushed tabs. Off: the tabs are as before.
+- Keyboard: ← → (↑ ↓ when the tabs are on the left or the right), Home, End.
+- Variants: Line (Carbon), Contained (Carbon), Pills. **Tabs on** (Style) puts the strip on any of the four sides: *Top* (the default), *Bottom*, *Left* or *Right* — the panel always takes the rest. *Fill the width* makes all tabs the same width.
+- **Tab area (%)** (Style, the tabs on the left or the right): how much of the width the strip takes, 5 % to 50 % (25 % by default). At 5 % the strip is a sliver: use it when the tabs are icons only.
+- **Too many tabs for the width** (the height, with the tabs on the left or the right): they scroll by themselves (Style › *Scroll the tabs when they do not fit*, on by default). A button appears at the end that has more tabs behind it, the mouse wheel over the list moves it sideways (at an end, or with nothing to scroll, the page scrolls as usual), and the tab you choose (a click, the keys, Logic *Show a tab*) is always brought into view. With *Fill the width* a tab stays at least 96 px and the rest scroll, instead of many crushed tabs. Off: the tabs are as before.
 - A tab's value names its panel. If you rename a value, that tab gets a new, empty panel. The old panel is kept but hidden until the value comes back.
 
 ### Accordion, Collapsible and Steps (`nexa-ui-accordion`, `nexa-ui-collapsible`, `nexa-ui-steps`)

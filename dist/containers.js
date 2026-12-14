@@ -27,6 +27,19 @@ const common = {
 // Tabs
 // =================================================================================================
 
+/**
+ * Which side the tab strip is on, from the saved `orientation`.
+ *
+ * Screens have always saved "horizontal" (the strip on top) and "vertical" (on the left), and both still mean exactly that.
+ * "horizontal-bottom" and "vertical-right" put the same strip on the other side: the axis is unchanged, only the order of the
+ * strip and the panel is turned around, so everything that asks "is this vertical?" keeps working by asking `vertical` here.
+ * @param {any} p the props @returns {{ vertical: boolean, reverse: boolean }} reverse: the strip comes AFTER the panel
+ */
+function tabSideOf(p) {
+    const o = String((p && p.orientation) || "horizontal");
+    return { vertical: o === "vertical" || o === "vertical-right", reverse: o === "vertical-right" || o === "horizontal-bottom" };
+}
+
 /** The tabs of the props: [{ value, label, icon, disabled }] — a value is a slot's name. */
 function tabsOf(p) {
     const list = Array.isArray(p.tabs) ? p.tabs : [];
@@ -76,6 +89,15 @@ const TABS_CSS = css`
 
     .tabs.vertical {
         flex-direction: row;
+    }
+
+    /* Tabs on Bottom / Right: the same strip and the same axis, with the strip after the panel instead of before it. */
+    .tabs.reverse:not(.vertical) {
+        flex-direction: column-reverse;
+    }
+
+    .tabs.vertical.reverse {
+        flex-direction: row-reverse;
     }
 
     /* ---------------------------------------------------------------------------------------------
@@ -337,6 +359,33 @@ const TABS_CSS = css`
             0 0 var(--cp-solid);
     }
 
+    /* Reversed line: the accent belongs on the edge that FACES the panel, so it moves to the opposite side.
+       Tabs on Bottom: the line is on top of the tab. Tabs on Right: on its left. */
+
+    :host([data-variant="line"]) .reverse:not(.vertical) .tab {
+        box-shadow: inset 0 var(--accent-size) 0 0 var(--bd);
+    }
+
+    :host([data-variant="line"]) .reverse:not(.vertical) .tab:hover:not([aria-disabled="true"]):not([aria-selected="true"]) {
+        box-shadow: inset 0 var(--accent-size) 0 0 var(--bd-strong);
+    }
+
+    :host([data-variant="line"]) .reverse:not(.vertical) .tab[aria-selected="true"] {
+        box-shadow: inset 0 var(--accent-size) 0 0 var(--cp-solid);
+    }
+
+    :host([data-variant="line"]) .vertical.reverse .tab {
+        box-shadow: inset calc(-1 * var(--accent-size)) 0 0 0 var(--bd);
+    }
+
+    :host([data-variant="line"]) .vertical.reverse .tab:hover:not([aria-disabled="true"]):not([aria-selected="true"]) {
+        box-shadow: inset calc(-1 * var(--accent-size)) 0 0 0 var(--bd-strong);
+    }
+
+    :host([data-variant="line"]) .vertical.reverse .tab[aria-selected="true"] {
+        box-shadow: inset calc(-1 * var(--accent-size)) 0 0 0 var(--cp-solid);
+    }
+
     /* =============================================================================================
        CONTAINED
        ============================================================================================= */
@@ -563,6 +612,8 @@ export const tabs = defineUI({
         // Orientation
         // =========================================================================================
 
+        // Which side the tab strip is on. "horizontal" (top) and "vertical" (left) are the values screens have always saved and
+        // still mean exactly what they did; "horizontal-bottom" and "vertical-right" put the same strip on the other side.
         orientation: {
             type: "enum",
             default: "horizontal",
@@ -577,8 +628,16 @@ export const tabs = defineUI({
                     label: "Top"
                 },
                 {
+                    value: "horizontal-bottom",
+                    label: "Bottom"
+                },
+                {
                     value: "vertical",
                     label: "Left"
+                },
+                {
+                    value: "vertical-right",
+                    label: "Right"
                 }
             ]
         },
@@ -591,7 +650,7 @@ export const tabs = defineUI({
             type: "number",
             default: 25,
 
-            min: 10,
+            min: 5,
             max: 50,
             step: 1,
 
@@ -600,7 +659,8 @@ export const tabs = defineUI({
 
             help:
                 "Percentage of the component occupied by the tab area. " +
-                "Top = height, Left = width."
+                "Top / Bottom = height, Left / Right = width. " +
+                "Down to 5 %, for a strip of icons beside the panel."
         },
 
         // =========================================================================================
@@ -810,7 +870,7 @@ export const tabs = defineUI({
         _measure() {
             const l = this._listEl();
             if (!l) return;
-            const v = this.p.orientation === "vertical";
+            const v = tabSideOf(this.p).vertical;
             const pos = v ? l.scrollTop : l.scrollLeft;
             const max = (v ? l.scrollHeight - l.clientHeight : l.scrollWidth - l.clientWidth);
             const a = this._scrolls && pos > 1, b = this._scrolls && pos < max - 1;
@@ -827,7 +887,7 @@ export const tabs = defineUI({
             const l = this._listEl();
             const t = l && l.querySelector(`.tab[data-value="${CSS.escape(value)}"]`);
             if (!t) return;
-            const v = this.p.orientation === "vertical";
+            const v = tabSideOf(this.p).vertical;
             const start = v ? t.offsetTop : t.offsetLeft, size = v ? t.offsetHeight : t.offsetWidth;
             const pos = v ? l.scrollTop : l.scrollLeft, view = v ? l.clientHeight : l.clientWidth;
             const room = 8;                            // a little of the next tab shows
@@ -851,13 +911,13 @@ export const tabs = defineUI({
         _page(d) {
             const l = this._listEl();
             if (!l) return;
-            const v = this.p.orientation === "vertical", view = v ? l.clientHeight : l.clientWidth;
+            const v = tabSideOf(this.p).vertical, view = v ? l.clientHeight : l.clientWidth;
             l.scrollBy(v ? { top: d * view * 0.8, behavior: "smooth" } : { left: d * view * 0.8, behavior: "smooth" });
         }
 
         // the wheel over a horizontal list moves it sideways, but only while it can: at an end (or with nothing to scroll) the page scrolls
         _wheel(e) {
-            if (!this._scrolls || this.p.orientation === "vertical" || e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+            if (!this._scrolls || tabSideOf(this.p).vertical || e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
             const l = this._listEl();
             if (!l) return;
             const max = l.scrollWidth - l.clientWidth;
@@ -988,8 +1048,7 @@ export const tabs = defineUI({
         }
 
         key(e) {
-            const vertical =
-                this.p.orientation === "vertical";
+            const vertical = tabSideOf(this.p).vertical;
 
             const fwd =
                 vertical
@@ -1038,15 +1097,15 @@ export const tabs = defineUI({
             const list = this.list;
             const cur = this.current();
 
-            const vertical =
-                p.orientation === "vertical";
+            const side = tabSideOf(p), vertical = side.vertical, reverse = side.reverse;
 
             // ---------------------------------------------------------------------
             // Sanitize style values
             // ---------------------------------------------------------------------
 
+            // the same floor as the prop's min: a strip can be squeezed to 5 % of the component (icons only, no room for a label)
             const tabRatio = Math.max(
-                10,
+                5,
                 Math.min(
                     50,
                     Number(p.tabRatio) || 25
@@ -1090,6 +1149,7 @@ export const tabs = defineUI({
                     class="
                         tabs
                         ${vertical ? "vertical" : ""}
+                        ${reverse ? "reverse" : ""}
                         ${p.fitted ? "fitted" : ""}
                         ${p.labelWrap ? "wrap-labels" : ""}
                         ${this._scrolls ? "scrolls" : ""}

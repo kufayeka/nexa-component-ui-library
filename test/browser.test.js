@@ -605,6 +605,39 @@ withHarness({
         assert.ok((await pixels('chart-test')) > 500);
     });
 
+    await ok('Tabs: the strip goes on any of the four sides, and its area can be squeezed to 5 %', async () => {
+        // Where the strip is, measured against the panel it belongs to: the two boxes say which side it is on, whatever the CSS does
+        // to get it there. "horizontal" (Top) and "vertical" (Left) are the values screens have always saved and must not change.
+        const where = (name) => js(`(function () { var r = NexaTest.wc(${JSON.stringify(name)}).renderRoot;
+            var bar = r.querySelector(".bar").getBoundingClientRect(), root = r.querySelector(".tabs").getBoundingClientRect();
+            return { barX: bar.left - root.left, barY: bar.top - root.top, barW: bar.width, barH: bar.height, w: root.width, h: root.height }; })()`);
+        const TABS = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+        const cases = [
+            ['horizontal', 'top', (m) => m.barY < 2 && m.barW > m.w - 2],
+            ['horizontal-bottom', 'bottom', (m) => m.barY + m.barH > m.h - 2 && m.barW > m.w - 2],
+            ['vertical', 'left', (m) => m.barX < 2 && m.barH > m.h - 2],
+            ['vertical-right', 'right', (m) => m.barX + m.barW > m.w - 2 && m.barH > m.h - 2]
+        ];
+        for (const [orientation, side, test] of cases) {
+            const name = 'tb-side-' + side;
+            await mount(name, 'tabs', { tabs: TABS, defaultValue: 'a', orientation }, { width: 300, height: 200 });
+            const m = await where(name);
+            assert.ok(test(m), 'orientation "' + orientation + '" puts the strip on the ' + side + ': ' + JSON.stringify(m));
+        }
+        // the area: 25 % by default, and squeezable to 5 % (a strip of icons beside the panel). Measured on a Left strip, where the
+        // area is its WIDTH, so the number is easy to check against the component's own width.
+        await mount('tb-ratio-def', 'tabs', { tabs: TABS, defaultValue: 'a', orientation: 'vertical' }, { width: 400, height: 200 });
+        const def = await where('tb-ratio-def');
+        assert.ok(Math.abs(def.barW - 100) < 3, 'the default tab area is 25 % of the width: ' + JSON.stringify(def));
+        await mount('tb-ratio-min', 'tabs', { tabs: TABS, defaultValue: 'a', orientation: 'vertical', tabRatio: 5 }, { width: 400, height: 200 });
+        const min = await where('tb-ratio-min');
+        assert.ok(Math.abs(min.barW - 20) < 3, '5 % really is 5 % of the width, not a floor of 10 %: ' + JSON.stringify(min));
+        // and the schema offers it, so the inspector's slider goes that low too
+        const schema = await js('(function () { var p = NEXA.getComponent("nexa-ui-tabs").nexa.props; return { min: p.tabRatio.min, options: p.orientation.options.map(function (o) { return o.value; }) }; })()');
+        assert.strictEqual(schema.min, 5, 'the prop lets the inspector go to 5');
+        assert.deepStrictEqual(schema.options, ['horizontal', 'horizontal-bottom', 'vertical', 'vertical-right'], 'the four sides are offered, old values first and unchanged');
+    });
+
     await ok('Tabs: too many tabs for the width scroll by themselves: a button at the end with more tabs, the wheel, the chosen tab brought into view; few tabs / Scroll off: none', async () => {
         const many = Array.from({ length: 20 }, (_, i) => ({ value: 't' + i, label: 'Tab number ' + i }));
         await mount('tb-many', 'tabs', { tabs: many, defaultValue: 't0' }, { width: 360, height: 160 });
