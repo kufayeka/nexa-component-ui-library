@@ -18,7 +18,7 @@ async function ok(label, fn) { if (only && !only.test(label)) return; await fn()
 
 const P = 'nexa-ui-';
 const ALL = ['button', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
-    'text', 'heading', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
+    'text', 'heading', 'marquee', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
     'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
@@ -44,7 +44,7 @@ withHarness({
         await settle();
     };
 
-    await ok('all 52 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 53 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
@@ -242,6 +242,52 @@ withHarness({
         await mount('hd', 'heading', { text: '{title}' }, { width: 280, height: 40 });
         await js('NexaTest.setVariable("title", "Line 2 overview")'); await settle();
         assert.deepStrictEqual([await js(`${q('hd', 'h2')}.textContent`), await cs('hd', 'fontSize'), await cs('hd', 'fontWeight')], ['Line 2 overview', '28px', '400']);
+    });
+
+    await ok('Marquee: horizontal & vertical, multi-message separator, seamless/scroll/bounce, overflow-only, edge fade, play/pause/reset & click', async () => {
+        await mount('mq', 'marquee', { text: 'Alpha\nBeta', separator: '•', direction: 'left', mode: 'seamless', speed: 80, gap: 40, edgeFade: 16 }, { width: 300, height: 40 });
+        await js(`(function () { var x = NexaTest.wc("mq"); x.isEditor = false; x.requestUpdate(); return 1; })()`); await settle();
+        const mqState = () => js(`(function () {
+            var r = ${root('mq')}, el = r.querySelector('.mq'), g = r.querySelectorAll('.group');
+            return {
+                cls: el.className,
+                groups: g.length,
+                msgs: Array.from(g[0].querySelectorAll('.msg')).map(function (m) { return m.textContent; }),
+                seps: Array.from(g[0].querySelectorAll('.sep')).map(function (s) { return s.textContent; }),
+                play: el.style.getPropertyValue('--mq-play'),
+                anim: el.style.getPropertyValue('--mq-anim'),
+                dir: el.style.getPropertyValue('--mq-dir')
+            };
+        })()`);
+        let s = await mqState();
+        assert.ok(s.cls.includes('anim') && s.cls.includes('horizontal') && s.cls.includes('fade-x'), 'seamless horizontal animates with fade-x: ' + s.cls);
+        assert.ok(s.groups >= 2, 'seamless duplicates track: ' + s.groups);
+        assert.deepStrictEqual(s.msgs, ['Alpha', 'Beta']);
+        assert.deepStrictEqual(s.seps, ['•']);
+        assert.strictEqual(s.play, 'running');
+        // pause / play / reset actions
+        await js('NexaTest.wc("mq").pause()'); await settle();
+        assert.strictEqual((await mqState()).play, 'paused');
+        await js('NexaTest.wc("mq").play()'); await settle();
+        assert.strictEqual((await mqState()).play, 'running');
+        const animBefore = (await mqState()).anim;
+        await js('NexaTest.wc("mq").reset()'); await settle();
+        assert.notStrictEqual((await mqState()).anim, animBefore, 'reset switches animation keyframe');
+        // vertical up + bounce mode + array text
+        await js('NexaTest.setProps("mq", { text: ["Msg 1", "Msg 2", "Msg 3"], direction: "up", mode: "bounce" })'); await settle();
+        s = await mqState();
+        assert.ok(s.cls.includes('vertical') && s.cls.includes('fade-y'), 'vertical mode uses fade-y: ' + s.cls);
+        assert.strictEqual(s.groups, 1, 'bounce renders single group');
+        assert.deepStrictEqual(s.msgs, ['Msg 1', 'Msg 2', 'Msg 3']);
+        assert.strictEqual(s.seps.length, 0, 'vertical mode omits horizontal separator');
+        assert.strictEqual(s.dir, 'alternate');
+        // onlyWhenOverflow: short text in wide box stays static
+        await js('NexaTest.setProps("mq", { text: "OK", direction: "left", mode: "scroll", onlyWhenOverflow: true })'); await settle();
+        s = await mqState();
+        assert.ok(s.cls.includes('static') && !s.cls.includes('anim'), 'short text with onlyWhenOverflow stays static: ' + s.cls);
+        // click event fires
+        await clickAt(q('mq', '.mq'));
+        assert.ok((await item('mq')).events.some((e) => e[0] === 'click'), 'On Click fires');
     });
 
     await ok('Stat: the value from a tag, formatted, its unit; the change up (good: green) / down', async () => {
@@ -2937,7 +2983,7 @@ withHarness({
         assert.strictEqual(r.label, 'Column / Bar Chart');
     });
 
-    await ok('the inspector: every plain prop takes a binding (Static | Binding); colours and sizes take theme tokens (◆), a token shows as a chip', async () => {
+    await ok('the inspector: every plain prop takes a binding (Static | Binding), which is also how it reads the theme; no token picker of its own, and a token value shows as a chip', async () => {
         const r = await js(`(async function () {
             var t = NexaTest.inspector("${P}button", {});
             await new Promise(function (r) { setTimeout(r, 200); });
@@ -2947,14 +2993,17 @@ withHarness({
             var text = await by("Text"), out = { text: !!text && text.querySelector(".knx-fs-row .knx-mode-select") !== null };
             var radius = await by("Corner radius");
             out.radius = radius && (radius.querySelector(".knx-token-chip") || {}).textContent;
+            // the theme is a binding source, so there is no token picker of its own on the field (nexa-dashboard PLUGIN_RULES §4)
             out.tokenBtn = !!(radius && radius.querySelector(".knx-token-btn"));
+            out.radiusMode = !!(radius && radius.querySelector(".knx-mode-select"));
             out.tabs = rows.filter(function (x) { return /^@[^/]+$/.test(x.id); }).map(function (x) { return x.label; });
             t.destroy();
             return out;
         })()`);
         assert.strictEqual(r.text, true, 'Text: the Static | Binding switch');
         assert.ok(/radii\.md/.test(r.radius || ''), 'the radius is a token chip: ' + r.radius);
-        assert.strictEqual(r.tokenBtn, true);
+        assert.strictEqual(r.tokenBtn, false, 'no token picker of its own: the theme is a source of the binding');
+        assert.strictEqual(r.radiusMode, true, 'the radius has the Static | Binding switch, which is where the theme is picked');
         assert.deepStrictEqual(r.tabs, ['Data', 'Content', 'Style', 'Behaviour', 'Form', 'Custom CSS']);
     });
 
