@@ -378,6 +378,42 @@ withHarness({
         assert.deepStrictEqual((await item('tb2')).events.map((e) => e[1].value), ['c', 'a']);
         assert.deepStrictEqual(await js('NEXA.getComponent("nexa-ui-tabs").slotsOf({ tabs: [{ value: "x", label: "X" }, { label: "Y" }, "Z"] })'),
             [{ name: 'x', label: 'X' }, { name: 'Y', label: 'Y' }, { name: 'Z', label: 'Z' }], 'its slots: one per tab');
+
+        // ---- a Layout row: a frame of its own IN the strip, so components can be dropped beside the tabs
+        // It is a slot like a tab's panel -- that is the point: the difference is only where it is drawn, and that
+        // its own frame decides how wide it is (sizable), rather than the component sizing it.
+        const slotSpec = await js('(function () { return NEXA.getComponent("nexa-ui-tabs").slotsOf({ tabs: [{ value: "a", label: "A" }, { kind: "layout", value: "tools", label: "Tools" }, { value: "b", label: "B" }] }).map(function (s) { return { name: s.name, label: s.label, sizable: s.sizable || null, mode: (s.layout || {}).mode || null }; }); })()');
+        assert.deepStrictEqual(slotSpec, [
+            { name: 'a', label: 'A', sizable: null, mode: null },
+            { name: 'tools', label: 'Tools (in the strip)', sizable: 'w', mode: 'horizontal' },
+            { name: 'b', label: 'B', sizable: null, mode: null }
+        ], 'a layout row is a slot of its own: sized by its frame, laid out along the strip; a tab panel is neither');
+
+        await mount('tb3', 'tabs', { tabs: [
+            { value: 'a', label: 'A' },
+            { kind: 'layout', value: 'tools', label: 'Tools' },
+            { value: 'b', label: 'B' },
+            { value: 'c', label: 'C' }
+        ], defaultValue: 'a' }, { width: 600, height: 200 });
+        await settle();
+        assert.strictEqual(await js(`${q('tb3', '.list')}.querySelectorAll('.tab').length`), 3, 'three tabs; the layout row is not a tab');
+        const strip = await js(`(function () { var l = ${q('tb3', '.list')}; var s = l.querySelectorAll('.nx-slot');`
+            + ` return { inStrip: s.length, names: Array.prototype.map.call(s, function (e) { return e.dataset.slot; }) }; })()`);
+        assert.strictEqual(strip.inStrip, 1, 'it is drawn inside the strip, not in the panel area: ' + JSON.stringify(strip));
+        assert.deepStrictEqual(strip.names, ['tools'], 'carrying its own slot name: ' + JSON.stringify(strip));
+        // It is never a tab where that would be wrong: it cannot be chosen, the keyboard steps over it.
+        await js('NexaTest.wc("tb3").next()'); await settle();
+        assert.strictEqual(await js(`${q('tb3', '.tab[aria-selected=true]')}.dataset.value`), 'b', 'next goes to the next TAB, past the layout row');
+
+        // ---- "Fill the width" and a layout row both share the strip, so having both on made the answer depend on
+        // how wide the strip happened to be -- the canvas and the deployed page disagreed. A layout row wins: Fill
+        // is off while one is there, which is one rule and the same answer at every width.
+        await mount('tb4', 'tabs', { tabs: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], fitted: true }, { width: 600, height: 200 });
+        await settle();
+        assert.ok(await js(`${q('tb4', '.tabs')}.classList.contains('fitted')`), 'Fill the width applies with tabs alone');
+        await mount('tb5', 'tabs', { tabs: [{ value: 'a', label: 'A' }, { kind: 'layout', value: 'tools' }, { value: 'b', label: 'B' }], fitted: true }, { width: 600, height: 200 });
+        await settle();
+        assert.ok(!(await js(`${q('tb5', '.tabs')}.classList.contains('fitted')`)), 'and is turned off once a layout row shares the same room');
     });
 
     await ok('Iframe: loads its URL + parameters (eager, sandbox, allow…); On Load / On Message; Send a message, Set parameters, Reload, Open URL; allowed origins; Grafana', async () => {
