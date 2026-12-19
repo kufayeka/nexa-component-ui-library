@@ -17,9 +17,9 @@ const onlyAt = process.argv.indexOf('--only'), only = onlyAt !== -1 ? new RegExp
 async function ok(label, fn) { if (only && !only.test(label)) return; await fn(); passed++; console.log('✔ ' + label); }
 
 const P = 'nexa-ui-';
-const ALL = ['button', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
+const ALL = ['button', 'menu', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
     'text', 'heading', 'marquee', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
-    'tabs', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
+    'tabs', 'navbar', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
 withHarness({
@@ -44,12 +44,39 @@ withHarness({
         await settle();
     };
 
-    await ok('all 53 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 54 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
         const empty = await js(`${JSON.stringify(ALL)}.filter(function (id) { var r = NexaTest.wc("all-" + id).renderRoot; return !r || !r.innerHTML || r.innerHTML.replace(/<!--[^]*?-->/g, "").trim() === ""; })`);
         assert.deepStrictEqual(empty, []);
+    });
+
+    await ok('one kind of field for one kind of value: an icon is the icon list, a palette is the palette list -- nowhere a free text box that asks for a name', async () => {
+        // A name typed into a text box ("fa-home" for "home", "grey" for "gray") saves cleanly and then draws
+        // nothing, with no way to tell why. Wherever the value is one of a known few, the field must be that list.
+        // Checked over EVERY component, and over the fields of their lists, so a new one cannot bring the fault back.
+        const bad = await js(`(function () {
+            var out = [];
+            function look(id, where, props) {
+                Object.keys(props || {}).forEach(function (k) {
+                    var p = props[k];
+                    if (!p || typeof p !== "object") return;
+                    var label = String(p.label || "");
+                    // an icon or a palette, by its name or by what its label says
+                    var isIcon = /icon$/i.test(k) || /^icon/i.test(label);
+                    var isPalette = /palette/i.test(k) || /^palette/i.test(label);
+                    if ((isIcon || isPalette) && p.type === "string") out.push(id + " . " + where + k + "  (" + label + ")");
+                    if (p.item && p.item.fields) look(id, where + k + "[].", p.item.fields);
+                });
+            }
+            ${JSON.stringify(ALL)}.forEach(function (id) {
+                var m = NEXA.getComponent("${P}" + id).nexa;
+                look(id, "", m && m.props);
+            });
+            return out;
+        })()`);
+        assert.deepStrictEqual(bad, [], 'these ask for a name in a free text box instead of offering the list: ' + JSON.stringify(bad, null, 1));
     });
 
     await ok('Custom CSS: ONE field in every component (Load CSS gives the component\'s own CSS; nothing is saved by default); a rule with the library\'s own selector wins; the older part / state fields show only where they hold text', async () => {
@@ -379,41 +406,421 @@ withHarness({
         assert.deepStrictEqual(await js('NEXA.getComponent("nexa-ui-tabs").slotsOf({ tabs: [{ value: "x", label: "X" }, { label: "Y" }, "Z"] })'),
             [{ name: 'x', label: 'X' }, { name: 'Y', label: 'Y' }, { name: 'Z', label: 'Z' }], 'its slots: one per tab');
 
-        // ---- a Layout row: a frame of its own IN the strip, so components can be dropped beside the tabs
-        // It is a slot like a tab's panel -- that is the point: the difference is only where it is drawn, and that
-        // its own frame decides how wide it is (sizable), rather than the component sizing it.
-        const slotSpec = await js('(function () { return NEXA.getComponent("nexa-ui-tabs").slotsOf({ tabs: [{ value: "a", label: "A" }, { kind: "layout", value: "tools", label: "Tools" }, { value: "b", label: "B" }] }).map(function (s) { return { name: s.name, label: s.label, sizable: s.sizable || null, mode: (s.layout || {}).mode || null }; }); })()');
-        assert.deepStrictEqual(slotSpec, [
-            { name: 'a', label: 'A', sizable: null, mode: null },
-            { name: 'tools', label: 'Tools (in the strip)', sizable: 'w', mode: 'horizontal' },
-            { name: 'b', label: 'B', sizable: null, mode: null }
-        ], 'a layout row is a slot of its own: sized by its frame, laid out along the strip; a tab panel is neither');
+        // ---- a Layout row is GONE (v2): it was a second kind of row inside the one tabs list, which forced three
+        // patched rules -- Fill the width turned itself off, a row's width was set on its frame in the Hierarchy
+        // instead of on its row, and only one kind of row was sizable. A strip that holds content is the Nav Bar
+        // component now. A screen saved with layout rows keeps its tabs and loses only those rows, so no frame is
+        // left behind that nothing draws.
+        const comp = await js('(function () { var c = NEXA.getComponent("nexa-ui-tabs");'
+            + ' return JSON.stringify({ version: c.nexa.version || 1,'
+            + ' fields: Object.keys((c.nexa.props.tabs.item || {}).fields || {}) }); })()');
+        const cv = JSON.parse(comp);
+        assert.strictEqual(cv.version, 2, 'Tabs is at version 2: ' + comp);
+        assert.ok(cv.fields.indexOf('kind') === -1, 'a row has no "kind" field any more: ' + comp);
 
+        const migrated = await js('(function () { var c = NEXA.getComponent("nexa-ui-tabs");'
+            + ' return JSON.stringify(c.migrateProps({ tabs: ['
+            + ' { value: "a", label: "A" },'
+            + ' { kind: "layout", value: "tools", label: "Tools" },'
+            + ' { value: "b", label: "B" } ], defaultValue: "a" }, 1)); })()');
+        const mg = JSON.parse(migrated);
+        assert.deepStrictEqual(mg.tabs.map(function (t) { return t.value; }), ['a', 'b'],
+            'migrating from v1 drops the layout rows and keeps the tabs in order: ' + migrated);
+        assert.ok(mg.tabs.every(function (t) { return t.kind === undefined; }),
+            'and no row still carries a kind: ' + migrated);
+
+        // The slots follow the migrated props: the dropped row has no slot, so no frame is left in the screen's
+        // file that nothing ever draws. `migrate` is the one place that knows about the old row -- `slotsOf` and
+        // the view read the list plainly, which is the whole point of taking the second kind of row out.
+        assert.deepStrictEqual(await js('(function () { var c = NEXA.getComponent("nexa-ui-tabs");'
+            + ' return c.slotsOf(c.migrateProps({ tabs: [{ value: "a", label: "A" }, { kind: "layout", value: "tools" }, { value: "b", label: "B" }] }, 1)); })()'),
+            [{ name: 'a', label: 'A' }, { name: 'b', label: 'B' }],
+            'the layout row leaves no slot behind');
+
+        // nothing is drawn in the strip any more: every row is a tab, every slot is a panel
         await mount('tb3', 'tabs', { tabs: [
             { value: 'a', label: 'A' },
-            { kind: 'layout', value: 'tools', label: 'Tools' },
             { value: 'b', label: 'B' },
             { value: 'c', label: 'C' }
         ], defaultValue: 'a' }, { width: 600, height: 200 });
         await settle();
-        assert.strictEqual(await js(`${q('tb3', '.list')}.querySelectorAll('.tab').length`), 3, 'three tabs; the layout row is not a tab');
-        const strip = await js(`(function () { var l = ${q('tb3', '.list')}; var s = l.querySelectorAll('.nx-slot');`
-            + ` return { inStrip: s.length, names: Array.prototype.map.call(s, function (e) { return e.dataset.slot; }) }; })()`);
-        assert.strictEqual(strip.inStrip, 1, 'it is drawn inside the strip, not in the panel area: ' + JSON.stringify(strip));
-        assert.deepStrictEqual(strip.names, ['tools'], 'carrying its own slot name: ' + JSON.stringify(strip));
-        // It is never a tab where that would be wrong: it cannot be chosen, the keyboard steps over it.
+        assert.strictEqual(await js(`${q('tb3', '.list')}.querySelectorAll('.tab').length`), 3, 'the three tabs are drawn');
+        assert.strictEqual(await js(`${q('tb3', '.list')}.querySelectorAll('.nx-slot').length`), 0, 'and nothing is drawn in the strip');
         await js('NexaTest.wc("tb3").next()'); await settle();
-        assert.strictEqual(await js(`${q('tb3', '.tab[aria-selected=true]')}.dataset.value`), 'b', 'next goes to the next TAB, past the layout row');
+        assert.strictEqual(await js(`${q('tb3', '.tab[aria-selected=true]')}.dataset.value`), 'b', 'next walks the tabs');
 
-        // ---- "Fill the width" and a layout row both share the strip, so having both on made the answer depend on
-        // how wide the strip happened to be -- the canvas and the deployed page disagreed. A layout row wins: Fill
-        // is off while one is there, which is one rule and the same answer at every width.
+        // ---- "Fill the width" is unconditional again: nothing else shares the strip, so there is one answer
         await mount('tb4', 'tabs', { tabs: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], fitted: true }, { width: 600, height: 200 });
         await settle();
-        assert.ok(await js(`${q('tb4', '.tabs')}.classList.contains('fitted')`), 'Fill the width applies with tabs alone');
-        await mount('tb5', 'tabs', { tabs: [{ value: 'a', label: 'A' }, { kind: 'layout', value: 'tools' }, { value: 'b', label: 'B' }], fitted: true }, { width: 600, height: 200 });
+        assert.ok(await js(`${q('tb4', '.tabs')}.classList.contains('fitted')`), 'Fill the width applies');
+
+        // ---- reordering the rows must not rename a slot (a slot's name IS its frame's identity)
+        const named = await js('(function () { var c = NEXA.getComponent("nexa-ui-tabs"); var it = (c.nexa.props.tabs.item || {});'
+            + ' return typeof it.create === "function" ? JSON.stringify(it.create([{ value: "a" }, { value: "b" }])) : "no create"; })()');
+        const made = JSON.parse(named);
+        assert.ok(made.value && made.value !== '', 'a row is given a name as it is added: ' + named);
+        assert.ok(['a', 'b'].indexOf(made.value) === -1, 'and one that is not taken: ' + named);
+
+        const reorder = await js('(function () { var c = NEXA.getComponent("nexa-ui-tabs");'
+            + ' var rows = [{ value: "a", label: "A" }, { value: "t", label: "T" }, { value: "b", label: "B" }];'
+            + ' var before = c.slotsOf({ tabs: rows }).map(function (s) { return s.name; });'
+            + ' var after = c.slotsOf({ tabs: [rows[2], rows[0], rows[1]] }).map(function (s) { return s.name; });'
+            + ' return JSON.stringify({ before: before, after: after }); })()');
+        const r = JSON.parse(reorder);
+        assert.deepStrictEqual(r.before.slice().sort(), r.after.slice().sort(), 'the same slots, whatever the order: ' + reorder);
+        assert.deepStrictEqual(r.after, ['b', 'a', 't'], 'in the order the rows are now in: ' + reorder);
+    });
+
+    await ok('Nav Bar: one strip of cells, a Tab or a Layout frame; Width per cell (hug / fill / px) on the cell\'s own row; the four sides; the strip is uniform and grows with its tallest cell', async () => {
+        const CELLS = [
+            { kind: 'layout', value: 'logo', label: 'Logo', width: 'hug' },
+            { kind: 'tab', value: 'a', label: 'Overview' },
+            { kind: 'tab', value: 'b', label: 'Trends' },
+            { kind: 'layout', value: 'gap', label: 'Spacer', width: 'fill' },
+            { kind: 'layout', value: 'user', label: 'User', width: 120 }
+        ];
+
+        // ---- slots: every cell has one, of either kind. A tab's is its panel, a layout cell's sits in the strip.
+        assert.deepStrictEqual(await js(`NEXA.getComponent('${P}navbar').slotsOf({ cells: ${JSON.stringify(CELLS)} }).map(function (s) { return { name: s.name, label: s.label, mode: (s.layout || {}).mode || null }; })`), [
+            { name: 'logo', label: 'Logo (Row)', mode: 'horizontal' },
+            { name: 'a', label: 'Overview', mode: null },
+            { name: 'b', label: 'Trends', mode: null },
+            { name: 'gap', label: 'Spacer (Row)', mode: 'horizontal' },
+            { name: 'user', label: 'User (Row)', mode: 'horizontal' }
+        ], 'one slot per cell, whichever kind it is');
+
+        // ---- nothing is sizable: a cell's width is a number on its row, and a fact must have ONE home. That is
+        // exactly what Tabs got wrong, where a layout row was dragged by its edges while a tab was not.
+        assert.ok(await js(`NEXA.getComponent('${P}navbar').slotsOf({ cells: ${JSON.stringify(CELLS)} }).every(function (s) { return !s.sizable; })`),
+            'no cell is dragged by its edges: its Width is on its row');
+
+        await mount('nb', 'navbar', { cells: CELLS, defaultValue: 'a' }, { width: 640, height: 240 });
         await settle();
-        assert.ok(!(await js(`${q('tb5', '.tabs')}.classList.contains('fitted')`)), 'and is turned off once a layout row shares the same room');
+
+        // ---- the tabs are drawn as tabs, the layout cells as slots, in the order of the list
+        assert.strictEqual(await js(`${q('nb', '.cells')}.querySelectorAll('.tab').length`), 2, 'two tabs');
+        assert.deepStrictEqual(await js(`Array.prototype.map.call(${q('nb', '.cells')}.children, function (e) { return e.classList.contains('tab') ? 'tab:' + e.dataset.value : 'slot:' + e.dataset.slot; })`),
+            ['slot:logo', 'tab:a', 'tab:b', 'slot:gap', 'slot:user'], 'cells in the order of the list, both kinds in the one strip');
+
+        // ---- Width: hug is its content, fill takes what is left, a number is exactly that many px.
+        // The spacer is the point of `fill`: an empty cell that pushes everything after it to the far end.
+        const widths = await js(`(function () { var c = ${q('nb', '.cells')};
+            var by = {}; Array.prototype.forEach.call(c.children, function (e) {
+                var k = e.classList.contains('tab') ? e.dataset.value : e.dataset.slot;
+                by[k] = { flex: getComputedStyle(e).flex, w: Math.round(e.getBoundingClientRect().width) }; });
+            return JSON.stringify({ by: by, strip: Math.round(c.getBoundingClientRect().width) }); })()`);
+        const w = JSON.parse(widths);
+        assert.strictEqual(w.by.user.w, 120, 'a number is that many px: ' + widths);
+        assert.ok(/0 0 auto/.test(w.by.logo.flex), 'hug does not grow or shrink: ' + widths);
+        assert.ok(/1 1 0/.test(w.by.gap.flex), 'fill takes what is left: ' + widths);
+        assert.ok(w.by.gap.w > 100, 'and really does take it, so it works as a spacer: ' + widths);
+        const sum = w.by.logo.w + w.by.a.w + w.by.b.w + w.by.gap.w + w.by.user.w;
+        assert.ok(Math.abs(sum - w.strip) <= 2, 'the cells together are the strip, none pushed out: ' + widths + ' sum=' + sum);
+
+        // ---- the strip is UNIFORM and GROWS with its tallest cell. Tabs made its strip a percentage of the
+        // component, so anything bigger had nowhere to go but a scrollbar; here the strip gives way instead.
+        const grew = await js(`(function () { var c = ${q('nb', '.cells')};
+            var strip = ${q('nb', '.strip')};
+            var before = Math.round(strip.getBoundingClientRect().height);
+            var slot = ${q('nb', '.cell-slot[data-slot="user"]')};
+            var big = document.createElement('div'); big.style.cssText = 'width:40px;height:90px'; slot.appendChild(big);
+            return JSON.stringify({ before: before, after: Math.round(strip.getBoundingClientRect().height),
+                heights: Array.prototype.map.call(c.children, function (e) { return Math.round(e.getBoundingClientRect().height); }) }); })()`);
+        const g = JSON.parse(grew);
+        assert.ok(g.after > g.before, 'a taller cell makes the strip taller: ' + grew);
+        assert.strictEqual(new Set(g.heights).size, 1, 'and every cell keeps the same height as the rest: ' + grew);
+
+        // ---- choosing: a click, the arrow keys, the Logic actions; a layout cell is never a tab
+        await js(`${q('nb', '.tab[data-value="b"]')}.click()`); await settle();
+        assert.strictEqual(await js(`${q('nb', '.tab[aria-selected=true]')}.dataset.value`), 'b', 'a click chooses');
+        await js('NexaTest.wc("nb").next()'); await settle();
+        assert.strictEqual(await js(`${q('nb', '.tab[aria-selected=true]')}.dataset.value`), 'a', 'Next tab wraps round the TABS only, never onto a layout cell');
+        await js('NexaTest.wc("nb").select({ value: "b" })'); await settle();
+        assert.strictEqual(await js(`${q('nb', '.tab[aria-selected=true]')}.dataset.value`), 'b', 'Show a tab');
+
+        // the panel shows the chosen tab's slot, and only that one
+        assert.deepStrictEqual(await js(`Array.prototype.map.call(${q('nb', '.panel')}.querySelectorAll('.nx-slot'), function (e) { return e.dataset.slot; })`),
+            ['b'], 'the panel draws the chosen tab\'s slot');
+
+        // ---- a Nav Bar with no tab at all is a header, and says so rather than drawing a broken panel
+        await mount('nb2', 'navbar', { cells: [{ kind: 'layout', value: 'logo', label: 'Logo' }, { kind: 'layout', value: 'gap', width: 'fill' }] }, { width: 400, height: 160 });
+        await settle();
+        assert.strictEqual(await js(`${q('nb2', '.cells')}.querySelectorAll('.tab').length`), 0, 'no tabs');
+        assert.ok(await js(`!!${q('nb2', '.empty')}`), 'and the panel says there are none');
+
+        // ---- the four sides: the axis and the order of strip and panel
+        for (const [side, vertical, reverse] of [['top', false, false], ['bottom', false, true], ['left', true, false], ['right', true, true]]) {
+            const name = 'nb-' + side;
+            await mount(name, 'navbar', { cells: CELLS, defaultValue: 'a', side }, { width: 420, height: 220 });
+            await settle();
+            const box = await js(`(function () { var b = ${q(name, '.bar')}, s = ${q(name, '.strip')}, pa = ${q(name, '.panel')};
+                var sb = s.getBoundingClientRect(), pb = pa.getBoundingClientRect();
+                var vertical = b.classList.contains('vertical');
+                return JSON.stringify({ vertical: vertical, reverse: b.classList.contains('reverse'),
+                    stripFirst: vertical ? sb.left < pb.left : sb.top < pb.top }); })()`);
+            const bx = JSON.parse(box);
+            assert.strictEqual(bx.vertical, vertical, side + ': the axis');
+            assert.strictEqual(bx.reverse, reverse, side + ': the order');
+            assert.strictEqual(bx.stripFirst, !reverse, side + ': the strip is on the right side of the panel: ' + box);
+        }
+
+        // a Left / Right strip is as wide as its own field; a Top / Bottom one has no such number to give
+        await mount('nb-w', 'navbar', { cells: CELLS, defaultValue: 'a', side: 'left', stripWidth: 220 }, { width: 520, height: 220 });
+        await settle();
+        assert.strictEqual(await js(`Math.round(${q('nb-w', '.strip')}.getBoundingClientRect().width)`), 220, 'Strip width applies to a Left strip');
+
+        // ---- a variant styles the TAB cells only. If it gave the strip a padding of its own it would move the
+        // layout cells as well, and "every cell the same height" would quietly stop being true.
+        for (const variant of ['underline', 'segmented', 'folder', 'plain', 'sidebar']) {
+            const name = 'nb-v-' + variant;
+            await mount(name, 'navbar', { cells: CELLS, defaultValue: 'a', variant }, { width: 640, height: 200 });
+            await settle();
+            const v = await js(`(function () { var c = ${q(name, '.cells')};
+                var hs = Array.prototype.map.call(c.children, function (e) { return Math.round(e.getBoundingClientRect().height); });
+                var s = getComputedStyle(${q(name, '.strip')});
+                return JSON.stringify({ heights: hs, pad: s.paddingTop + ' ' + s.paddingLeft, gap: s.gap }); })()`);
+            const vv = JSON.parse(v);
+            assert.strictEqual(new Set(vv.heights).size, 1, variant + ': every cell is still the same height: ' + v);
+            assert.strictEqual(vv.pad, '0px 0px', variant + ': the strip has no padding of its own: ' + v);
+            assert.ok(vv.gap === 'normal' || parseFloat(vv.gap) === 0, variant + ': nor a gap: ' + v);
+        }
+
+        // ---- reordering the cells must not rename a slot (a slot's name IS its frame's identity)
+        const reorder = await js(`(function () { var c = NEXA.getComponent('${P}navbar');
+            var rows = [{ kind: 'tab', value: 'a' }, { kind: 'layout', value: 'logo' }, { kind: 'tab', value: 'b' }];
+            return JSON.stringify({ before: c.slotsOf({ cells: rows }).map(function (s) { return s.name; }),
+                after: c.slotsOf({ cells: [rows[2], rows[0], rows[1]] }).map(function (s) { return s.name; }) }); })()`);
+        const ro = JSON.parse(reorder);
+        assert.deepStrictEqual(ro.before.slice().sort(), ro.after.slice().sort(), 'the same slots, whatever the order: ' + reorder);
+        assert.deepStrictEqual(ro.after, ['b', 'a', 'logo'], 'in the order the cells are now in: ' + reorder);
+
+        const made = JSON.parse(await js(`(function () { var it = (NEXA.getComponent('${P}navbar').nexa.props.cells.item || {});
+            return JSON.stringify(it.create([{ value: 'tab-1' }, { value: 'tab-2' }])); })()`));
+        assert.ok(made.value && ['tab-1', 'tab-2'].indexOf(made.value) === -1, 'a new cell is named as it is added, and not over an existing name: ' + JSON.stringify(made));
+        assert.strictEqual(made.width, 'hug', 'and starts hugging its content');
+    });
+
+    await ok('Nav Bar: the strip and the drawer are two navigations of their own, each with its own cells; either, or both', async () => {
+        const STRIP = [
+            { kind: 'layout', value: 'logo', label: 'Logo', width: 120 },
+            { kind: 'tab', value: 'overview', label: 'Overview' },
+            { kind: 'tab', value: 'trends', label: 'Trends' }
+        ];
+        const MENU = [
+            { kind: 'tab', value: 'overview', label: 'Overview' },
+            { kind: 'tab', value: 'reports', label: 'Reports' },
+            { kind: 'layout', value: 'profile', label: 'Profile' }
+        ];
+
+        const defOf = (props) => js(`JSON.stringify((function () {
+            var d = NEXA.getComponent('nexa-ui-navbar');
+            return d.slotsOf(${JSON.stringify(props)}).map(function (s) { return s.name + '|' + s.label; });
+        })())`);
+
+        // ---- the slots of BOTH lists, merged by name
+        const slots = JSON.parse(await defOf({ cells: STRIP, menuCells: MENU }));
+        assert.deepStrictEqual(slots, [
+            'logo|Logo (Row)', 'overview|Overview', 'trends|Trends',
+            'reports|Reports', 'profile|Profile (Column)'
+        ], 'one slot per cell of either list, and "overview" only ONCE: ' + JSON.stringify(slots));
+
+        // ---- strip only
+        await mount('nb-s', 'navbar', { cells: STRIP, menuCells: MENU, strip: true, drawer: false, defaultValue: 'overview' }, { width: 700, height: 220 });
+        await settle();
+        const sOnly = await js(`JSON.stringify({ strip: !!${q('nb-s', '.strip')}, burger: !!${q('nb-s', '.burger')} })`);
+        assert.strictEqual(sOnly, '{"strip":true,"burger":false}', 'strip only: no hamburger at all: ' + sOnly);
+
+        // ---- drawer only: no strip, but the button is there to open it
+        await mount('nb-d', 'navbar', { cells: STRIP, menuCells: MENU, strip: false, drawer: true, defaultValue: 'overview' }, { width: 700, height: 220 });
+        await settle();
+        const dOnly = await js(`JSON.stringify({ strip: !!${q('nb-d', '.strip')}, burger: !!${q('nb-d', '.burger')} })`);
+        assert.strictEqual(dOnly, '{"strip":false,"burger":true}', 'drawer only: the strip is gone, the button stays: ' + dOnly);
+
+        // ---- both at once, which is the whole point of the revision
+        await mount('nb-b', 'navbar', { cells: STRIP, menuCells: MENU, strip: true, drawer: true, defaultValue: 'overview' }, { width: 700, height: 220 });
+        await settle();
+        const both = await js(`JSON.stringify({ strip: !!${q('nb-b', '.strip')}, burger: !!${q('nb-b', '.burger')} })`);
+        assert.strictEqual(both, '{"strip":true,"burger":true}', 'both surfaces at once: ' + both);
+
+        // the strip keeps ALL its tabs: the drawer is not its overflow
+        const stripTabs = await js(`JSON.stringify(Array.prototype.map.call(${root('nb-b')}.querySelectorAll('.tab'), function (t) { return t.dataset.value; }))`);
+        assert.strictEqual(stripTabs, '["overview","trends"]', 'every tab of the strip is still on the strip: ' + stripTabs);
+
+        // ---- one chosen tab, two ways to choose it
+        await js(`${root('nb-b')}.querySelector('.burger').click()`);
+        await settle();
+        const drawerTabs = await js(`JSON.stringify(Array.prototype.map.call(${root('nb-b')}.querySelectorAll('.drawer-tab'), function (t) { return t.dataset.value + ':' + t.getAttribute('aria-selected'); }))`);
+        assert.strictEqual(drawerTabs, '["overview:true","reports:false"]',
+            'the drawer lists its own tabs, and the one chosen in the strip is lit here too: ' + drawerTabs);
+
+        // choosing in the drawer moves the strip's own highlight: there is one chosen tab, not two
+        await js(`${root('nb-b')}.querySelector('.drawer-tab[data-value="reports"]').click()`);
+        await settle();
+        const after = await js(`JSON.stringify({
+            value: String(NexaTest.wc('nb-b').vs.value),
+            stripLit: Array.prototype.filter.call(${root('nb-b')}.querySelectorAll('.tab'), function (t) { return t.getAttribute('aria-selected') === 'true'; }).length,
+            open: !!${q('nb-b', '.drawer')}
+        })`);
+        assert.strictEqual(after, '{"value":"reports","stripLit":0,"open":false}',
+            'a drawer-only tab was chosen, the strip has nothing lit, and the drawer shut: ' + after);
+
+        // ---- open, the \u2630 becomes an X, and it lives INSIDE the drawer
+        // Not just a different icon: while the drawer is what is on show, the button belongs to the drawer, so
+        // it sits in the drawer's own corner. That is also what stops it being drawn over the strip's tabs.
+        await js(`${root('nb-b')}.querySelector('.burger').click()`);
+        await settle();
+        const closeBtn = await js(`JSON.stringify((function () {
+            var all = ${root('nb-b')}.querySelectorAll('.burger');
+            var x = ${q('nb-b', '.burger.is-close')};
+            var d = ${q('nb-b', '.drawer')};
+            return { count: all.length, isClose: !!x, inDrawer: !!(x && d && d.contains(x)),
+                     label: x ? x.getAttribute('aria-label') : null, bars: x ? x.querySelectorAll('i').length : 0 };
+        })())`);
+        assert.strictEqual(closeBtn,
+            '{"count":1,"isClose":true,"inDrawer":true,"label":"Close the menu","bars":2}',
+            'open: one button, an X, inside the drawer: ' + closeBtn);
+
+        // it really does shut the drawer again
+        await js(`${q('nb-b', '.burger.is-close')}.click()`);
+        await settle();
+        assert.strictEqual(await js(`!!${q('nb-b', '.drawer')}`), false, 'the X shuts the drawer');
+        assert.strictEqual(await js(`!!${q('nb-b', '.burger')}`), true, 'and the hamburger is back');
+
+        // ---- the drawer's side and width
+        await mount('nb-w', 'navbar', { cells: STRIP, menuCells: MENU, drawer: true, drawerSide: 'right', drawerWidth: '50%' }, { width: 800, height: 240 });
+        await settle();
+        await js(`${root('nb-w')}.querySelector('.burger').click()`);
+        await settle();
+        const box = await js(`JSON.stringify((function () {
+            var d = ${q('nb-w', '.drawer')}, b = ${q('nb-w', '.bar')};
+            var r = d.getBoundingClientRect(), br = b.getBoundingClientRect();
+            return { w: Math.round(r.width), bar: Math.round(br.width), right: Math.round(br.right - r.right) };
+        })())`);
+        const bx = JSON.parse(box);
+        assert.strictEqual(bx.w, Math.round(bx.bar * 0.5), 'a percentage width is that share of the Nav Bar: ' + box);
+        assert.strictEqual(bx.right, 0, 'and Right really puts it on the right: ' + box);
+
+        await mount('nb-px', 'navbar', { cells: STRIP, menuCells: MENU, drawer: true, drawerWidth: '200' }, { width: 800, height: 240 });
+        await settle();
+        await js(`${root('nb-px')}.querySelector('.burger').click()`);
+        await settle();
+        const pxW = await js(`Math.round(${q('nb-px', '.drawer')}.getBoundingClientRect().width)`);
+        assert.strictEqual(pxW, 200, 'a plain number is px: ' + pxW);
+
+        // ---- Hide below works in the drawer's list too
+        await mount('nb-hb', 'navbar', {
+            cells: STRIP, drawer: true,
+            menuCells: [{ kind: 'tab', value: 'always', label: 'Always' }, { kind: 'tab', value: 'wide', label: 'Wide', hideBelow: 900 }]
+        }, { width: 600, height: 240 });
+        await settle();
+        // `hideBelow` is measured against the Nav Bar's own size, which a ResizeObserver reports a beat after
+        // the first paint; settle() waits for Lit, not for the observer.
+        await js('new Promise(function (r) { setTimeout(r, 150); })');
+        await js(`${root('nb-hb')}.querySelector('.burger').click()`);
+        await settle();
+        const kept = await js(`JSON.stringify(Array.prototype.map.call(${root('nb-hb')}.querySelectorAll('.drawer-tab'), function (t) { return t.dataset.value; }))`);
+        assert.strictEqual(kept, '["always"]', 'a drawer cell leaves a narrow Nav Bar, as a strip cell does: ' + kept);
+
+        // ---- v1 -> v2: "hamburger" becomes a drawer, and the @menu slot is gone for good
+        const migrated = JSON.parse(await js(`JSON.stringify((function () {
+            var d = NEXA.getComponent('nexa-ui-navbar');
+            var p = d.migrateProps({ cells: ${JSON.stringify(STRIP)}, overflow: 'hamburger' }, 1);
+            return { overflow: p.overflow, drawer: p.drawer, strip: p.strip,
+                     slots: d.slotsOf(p).map(function (s) { return s.name; }) };
+        })())`));
+        assert.strictEqual(migrated.overflow, 'scroll', 'the Hamburger option is gone');
+        assert.strictEqual(migrated.drawer, true, 'and it switched the drawer on instead');
+        assert.strictEqual(migrated.slots.indexOf('@menu'), -1, 'the old @menu slot is NOT carried over: ' + JSON.stringify(migrated.slots));
+    });
+
+
+    await ok('Nav Bar: the strip casts a shadow, the four a frame offers, thrown towards the content', async () => {
+        const CELLS = [{ kind: 'tab', value: 'a', label: 'A' }, { kind: 'tab', value: 'b', label: 'B' }];
+        const shadowOf = (id) => js(`getComputedStyle(${q(id, '.strip')}).boxShadow`);
+
+        await mount('nb-sh0', 'navbar', { cells: CELLS }, { width: 800, height: 200 });
+        await settle();
+        assert.strictEqual(await shadowOf('nb-sh0'), 'none', 'a strip is flat until a shadow is asked for');
+
+        // Each preset draws a real shadow, and a bigger one reaches further than a smaller one: the three are a
+        // scale, not three names for the same thing.
+        const reach = {};
+        for (const preset of ['card', 'raised', 'floating']) {
+            await mount('nb-sh-' + preset, 'navbar', { cells: CELLS, stripShadow: preset }, { width: 800, height: 200 });
+            await settle();
+            const css = await shadowOf('nb-sh-' + preset);
+            assert.ok(css && css !== 'none', preset + ' draws a shadow: ' + css);
+            const nums = (css.match(/-?[\d.]+px/g) || []).map(parseFloat).map(Math.abs);
+            reach[preset] = Math.max.apply(null, nums.concat([0]));
+        }
+        assert.ok(reach.card < reach.raised, 'Raised reaches further than Card: ' + JSON.stringify(reach));
+        assert.ok(reach.raised < reach.floating, 'Floating reaches furthest: ' + JSON.stringify(reach));
+
+        // The shadow is cast AWAY from the strip, towards the content it sits over. A frame always casts
+        // downwards, but a Bottom strip that did so would throw its shadow off the page, and a Left strip would
+        // only darken its own edge, so the direction follows the side.
+        const offsets = {};
+        for (const side of ['top', 'bottom', 'left', 'right']) {
+            await mount('nb-sd-' + side, 'navbar', { cells: CELLS, stripShadow: 'raised', side: side }, { width: 800, height: 300 });
+            await settle();
+            const css = await shadowOf('nb-sd-' + side);
+            // "rgba(0, 0, 0, 0.15) 0px 4px 12px 0px, ..." -- the first two lengths of the first layer are x and y
+            const nums = (css.split('),')[0].match(/-?[\d.]+px/g) || []).map(parseFloat);
+            offsets[side] = { x: nums[0], y: nums[1], css: css };
+        }
+        assert.ok(offsets.top.y > 0 && offsets.top.x === 0, 'a Top strip casts downwards: ' + offsets.top.css);
+        assert.ok(offsets.bottom.y < 0 && offsets.bottom.x === 0, 'a Bottom strip casts upwards: ' + offsets.bottom.css);
+        assert.ok(offsets.left.x > 0 && offsets.left.y === 0, 'a Left strip casts to the right: ' + offsets.left.css);
+        assert.ok(offsets.right.x < 0 && offsets.right.y === 0, 'a Right strip casts to the left: ' + offsets.right.css);
+    });
+
+    await ok('Nav Bar: a cell\'s size along the strip takes hug, fill, a number of px, and a percentage of the strip', async () => {
+        const CELLS = [
+            { kind: 'layout', value: 'a', label: 'A', width: '25%' },
+            { kind: 'layout', value: 'b', label: 'B', width: 120 },
+            { kind: 'layout', value: 'c', label: 'C', width: 'fill' },
+            { kind: 'layout', value: 'd', label: 'D', width: 'hug' }
+        ];
+
+        await mount('nb-pc', 'navbar', { cells: CELLS }, { width: 800, height: 160 });
+        await settle();
+
+        const got = await js(`(function () { var c = ${q('nb-pc', '.cells')}; var by = {};
+            Array.prototype.forEach.call(c.children, function (e) {
+                by[e.dataset.slot] = { flex: getComputedStyle(e).flexBasis, w: Math.round(e.getBoundingClientRect().width) }; });
+            return JSON.stringify({ by: by, strip: Math.round(c.getBoundingClientRect().width) }); })()`);
+        const g = JSON.parse(got);
+        assert.strictEqual(g.by.a.flex, '25%', 'a percentage reaches the CSS as a percentage, not as px: ' + got);
+        assert.strictEqual(g.by.a.w, Math.round(g.strip * 0.25), 'and is that share of the STRIP: ' + got);
+        assert.strictEqual(g.by.b.w, 120, 'a number is still px: ' + got);
+
+        // it really is relative: the same cell on a narrower Nav Bar is narrower in proportion
+        await mount('nb-pc2', 'navbar', { cells: CELLS }, { width: 400, height: 160 });
+        await settle();
+        const half = await js(`(function () { var c = ${q('nb-pc2', '.cells')};
+            var a = c.querySelector('[data-slot="a"]'), b = c.querySelector('[data-slot="b"]');
+            return JSON.stringify({ a: Math.round(a.getBoundingClientRect().width), b: Math.round(b.getBoundingClientRect().width),
+                strip: Math.round(c.getBoundingClientRect().width) }); })()`);
+        const h = JSON.parse(half);
+        assert.strictEqual(h.a, Math.round(h.strip * 0.25), 'the percentage follows the strip: ' + half);
+        assert.strictEqual(h.b, 120, 'while the px cell does not move: ' + half);
+
+        // what is accepted, and what a value the component cannot use falls back to: hug, never a broken strip
+        await mount('nb-pc3', 'navbar', { cells: [
+            { kind: 'layout', value: 'p', width: ' 40 % ' },
+            { kind: 'layout', value: 'q', width: '250%' },
+            { kind: 'layout', value: 'r', width: 'nonsense' },
+            { kind: 'layout', value: 's', width: '-5%' }
+        ] }, { width: 800, height: 160 });
+        await settle();
+        const odd = await js(`(function () { var c = ${q('nb-pc3', '.cells')}; var by = {};
+            Array.prototype.forEach.call(c.children, function (e) { by[e.dataset.slot] = getComputedStyle(e).flexBasis; });
+            return JSON.stringify(by); })()`);
+        const o = JSON.parse(odd);
+        assert.strictEqual(o.p, '40%', 'spaces around the number and the sign are ignored: ' + odd);
+        assert.strictEqual(o.q, '100%', 'more than the strip is capped at the strip: ' + odd);
+        assert.strictEqual(o.r, 'auto', 'a value that means nothing falls back to hug: ' + odd);
+        assert.strictEqual(o.s, 'auto', 'and so does a negative one: ' + odd);
     });
 
     await ok('Iframe: loads its URL + parameters (eager, sandbox, allow…); On Load / On Message; Send a message, Set parameters, Reload, Open URL; allowed origins; Grafana', async () => {
@@ -2643,6 +3050,56 @@ withHarness({
         for (const name of Object.keys(kinds)) assert.strictEqual((await px(name))[3], 0, name + ' after: transparent again');
     });
 
+    await ok('Density: a chart in a tighter frame draws tighter TEXT -- the legend (HTML) and the labels it paints into the canvas shrink together, softened so they stay readable, and the geometry is left alone', async () => {
+        // A chart is two drawing systems at once: its legend, tooltip and buttons are HTML in the shadow DOM,
+        // while its axis labels and value texts are painted into a canvas, where a CSS variable means nothing.
+        // Both have to follow the frame's density, and -- this is the part that breaks first -- they have to
+        // follow it at the SAME rate, or one chart shrinks at two speeds and looks broken rather than tight.
+        await mount('dn-line', 'line-chart', { legend: 'bottom', series: [{ id: 'a', name: 'A' }] }, { width: 420, height: 240 });
+        const setD = (d) => js(`(function () { var h = NexaTest.wc("dn-line").parentElement; ${'' } if (${d} === null) h.style.removeProperty("--nexa-density"); else h.style.setProperty("--nexa-density", String(${d})); return 1; })()`);
+        const read = () => js(`(function () {
+            var c = NexaTest.wc("dn-line");
+            var lg = c.renderRoot.querySelector(".legend .lg-item, .lg-table");
+            c.ctx.font = "600 11px Plex"; var bold = c.ctx.font;
+            c.ctx.font = "10px Plex";     var plain = c.ctx.font;
+            return { legend: lg ? parseFloat(getComputedStyle(lg).fontSize) : null, bold: bold, plain: plain, k: c.densityScale() };
+        })()`);
+
+        // untouched: a chart on a page with no density is exactly as it always was
+        let r = await read();
+        assert.strictEqual(r.k, 1, 'no density set = 1');
+        assert.strictEqual(r.bold, '600 11px Plex', 'canvas text untouched at full size');
+        assert.strictEqual(r.plain, '10px Plex');
+        const fullLegend = r.legend;
+        assert.ok(fullLegend > 0, 'the legend has a size to compare against');
+
+        // half density: both halves shrink, and to the SAME size for the same input
+        await setD(0.5);
+        r = await read();
+        assert.strictEqual(r.k, 0.5, 'the chart reads the frame density');
+        assert.strictEqual(r.bold, '600 8.3px Plex', 'canvas: softened (0.5 -> 0.75), weight and family kept');
+        assert.strictEqual(r.plain, '8px Plex');
+        assert.ok(r.legend < fullLegend, 'the legend (HTML) shrank too, not only the canvas');
+        assert.ok(Math.abs(r.legend - 8.3) < 0.2, 'legend ' + r.legend + 'px matches the canvas 8.3px: one chart, one rate');
+
+        // softened, NOT halved: chart text is the smallest text on a page already
+        assert.ok(r.legend > fullLegend * 0.5 + 0.5, 'softened: half density does not mean half-size text');
+
+        // far down: held at the floor, and still never bigger than it was
+        await setD(0.1);
+        r = await read();
+        assert.strictEqual(r.plain, '8px Plex', 'held at the 8px floor, not 1px');
+        assert.ok(r.legend <= 8.6, 'the legend is at the floor too');
+
+        // the GEOMETRY is left alone: this is option A, text only
+        const box = await js(`(function () { var c = NexaTest.wc("dn-line"); return { w: c.canvas.width, h: c.canvas.height }; })()`);
+        assert.ok(box.w > 0 && box.h > 0, 'the canvas still has a size at 10 % density');
+
+        await setD(null);
+        r = await read();
+        assert.strictEqual(r.bold, '600 11px Plex', 'density removed: back to exactly what it was');
+    });
+
     await ok('Colours come from the THEME: series i = colors.chart.(i+1) (Carbon categorical), status = the semantic tokens; a theme change restyles; a bare page falls back to Carbon\'s values', async () => {
         await mount('th-line', 'line-chart', { series: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] }, { width: 300, height: 160 });
         const get = () => js(`(function () { var w = NexaTest.wc("th-line"), r = document.documentElement.style; return { s0: w.colorOf({ _i: 0 }), s1: w.colorOf({ _i: 1 }), s14: w.colorOf({ _i: 14 }), err: w.statusColor("error"), warn: w.statusColor("warning"), ok: w.statusColor("success") }; })()`);
@@ -3063,6 +3520,125 @@ withHarness({
         await js('NexaTest.setProps("ed-pw", { previewValue: "1234" })'); await settle();
         const shown = await js(`(function () { var i = ${R('ed-pw')}.querySelector("input"); return i ? i.value : ${R('ed-pw')}.textContent; })()`);
         assert.ok(/1234/.test(shown), 'Password: the preview value shows on the canvas (it is on "Empty again after it is written" by default): ' + shown);
+    });
+
+    await ok('Menu: nested 4 layouts (cascading, tree, rich, columns), data items, two-way writes, events, actions, dark mode & inspector', async () => {
+        // 1. Cascading (default): 3-level nesting via default flat parent list -> select leaf writes value & fires select/change/open/close
+        await mount('menu-c', 'menu', { label: 'Actions', inputValue: TAG }, { width: 180, height: 40 });
+        await js(`NexaTest.invoke("menu-c", "openMenu")`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-c', '.panel[data-depth="0"]')}`), true, 'openMenu opens level 0 panel');
+        await js(`${q('menu-c', '[data-id="export"]')}.click()`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-c', '.panel[data-depth="1"]')}`), true, 'clicking Export opens level 1');
+        await js(`${q('menu-c', '[data-id="format"]')}.click()`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-c', '.panel[data-depth="2"]')}`), true, 'clicking Data Format opens level 2');
+        await js(`${q('menu-c', '[data-id="csv"]')}.click()`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-c', '.pop')}`), false, 'selecting leaf closes menu');
+        const st = await item('menu-c');
+        assert.deepStrictEqual(st.writes, [['inputValue', 'csv']], 'writes selected id to bound tag');
+        const selEv = st.events.find((e) => e[0] === 'select');
+        assert.ok(selEv && selEv[1].id === 'csv' && JSON.stringify(selEv[1].path) === '["export","format","csv"]', 'select event carries full path: ' + JSON.stringify(selEv));
+        assert.ok(st.events.some((e) => e[0] === 'open') && st.events.some((e) => e[0] === 'close'), 'open and close events fired');
+
+        // 2. Tree layout: inline expand + search filter
+        await mount('menu-t', 'menu', { label: 'Tree', menuStyle: 'tree' }, { width: 180, height: 40 });
+        await js(`NexaTest.invoke("menu-t", "openMenu")`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-t', '.tree-card')} && !!${q('menu-t', '.search input')}`), true, 'tree layout renders card + search');
+        await js(`${q('menu-t', '[data-id="export"]')}.click()`); await settle();
+        await js(`${q('menu-t', '[data-id="format"]')}.click()`); await settle();
+        assert.strictEqual(await js(`${root('menu-t')}.querySelectorAll('.tree-kids').length`), 2, 'tree expands 2 nested branches inline');
+        await js(`(function(){ var i = ${q('menu-t', '.search input')}; i.value = "json"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-t', '[data-id="json"]')} && !${q('menu-t', '[data-id="new"]')}`), true, 'tree search filters to matching deep leaf');
+        await js(`NexaTest.invoke("menu-t", "closeMenu")`); await settle();
+
+        // 3. Rich layout + nested children from Data input
+        await mount('menu-r', 'menu', { label: 'Quick', menuStyle: 'rich', variant: 'solid', items: [{ id: 'plant', label: 'Plant A', description: 'Main floor', icon: 'settings', children: [{ id: 'line1', label: 'Line 1', description: 'Packaging', children: [{ id: 'start', label: 'Start Line' }] }] }] }, { width: 180, height: 40 });
+        await js(`NexaTest.invoke("menu-r", "openMenu")`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-r', '.rich-panel')} && !!${q('menu-r', '.rich-ico')} && !!${q('menu-r', '.rich-desc')}`), true, 'rich layout renders icon tiles & descriptions');
+        await js(`${q('menu-r', '[data-id="plant"]')}.click()`); await settle();
+        await js(`${q('menu-r', '[data-id="line1"]')}.click()`); await settle();
+        assert.strictEqual(await js(`${root('menu-r')}.querySelectorAll('.rich-panel').length`), 3, 'rich layout cascades 3 levels from nested children');
+        await js(`NexaTest.invoke("menu-r", "closeMenu")`); await settle();
+
+        // 4. Miller columns layout
+        await mount('menu-m', 'menu', { label: 'Navigate', menuStyle: 'columns' }, { width: 180, height: 40 });
+        await js(`NexaTest.invoke("menu-m", "openMenu")`); await settle();
+        assert.strictEqual(await js(`${root('menu-m')}.querySelectorAll('.col').length`), 1, 'columns starts with 1 column');
+        await js(`${q('menu-m', '[data-id="export"]')}.click()`); await settle();
+        await js(`${q('menu-m', '[data-id="format"]')}.click()`); await settle();
+        assert.strictEqual(await js(`${root('menu-m')}.querySelectorAll('.col').length`), 3, 'columns expands to 3 panes in one unified card');
+        assert.ok(/Data Format/.test(await js(`${q('menu-m', '.cols-bar')}.textContent`)), 'columns breadcrumb shows active path');
+        await js(`NexaTest.invoke("menu-m", "closeMenu")`); await settle();
+
+        // 5. Disabled + Dark mode + Inspector rows
+        await mount('menu-d', 'menu', { label: 'Off', disabled: true }, { width: 160, height: 40 });
+        await js(`NexaTest.invoke("menu-d", "openMenu")`); await settle();
+        assert.strictEqual(await js(`!!${q('menu-d', '.pop')}`), false, 'disabled menu cannot be opened');
+
+        await js('NexaTest.setMode("dark")'); await settle();
+        await js(`NexaTest.invoke("menu-c", "openMenu")`); await settle();
+        const darkBg = await js(`getComputedStyle(${q('menu-c', '.panel')}).backgroundColor`);
+        assert.notStrictEqual(darkBg, 'rgb(255, 255, 255)', 'dark mode applies dark panel background: ' + darkBg);
+        await js(`NexaTest.invoke("menu-c", "closeMenu")`); await settle();
+        await js('NexaTest.setMode("light")'); await settle();
+
+        // 6. Design-canvas per-parent previewOpen toggle (opens submenu on canvas, ignored on deployed page)
+        await mount('menu-pv', 'menu', {
+            label: 'Preview',
+            items: [{ id: 'exp', label: 'Export', previewOpen: true, children: [{ id: 'fmt', label: 'Format', previewOpen: true, children: [{ id: 'csv', label: 'CSV' }] }] }]
+        }, { width: 180, height: 40, design: true });
+        assert.strictEqual(await js(`${root('menu-pv')}.querySelectorAll('.panel').length`), 3, 'per-parent previewOpen opens 3 levels live on Design canvas');
+        await mount('menu-live-pv', 'menu', {
+            label: 'Live',
+            previewOpen: true,
+            items: [{ id: 'exp', label: 'Export', previewOpen: true, children: [{ id: 'csv', label: 'CSV' }] }]
+        }, { width: 180, height: 40, design: false });
+        assert.strictEqual(await js(`!!${q('menu-live-pv', '.pop')}`), false, 'previewOpen is ignored on deployed runtime page');
+
+        // 7. Inspector Properties Tree: Menu items is a native nested list (children directly in the Inspector tree + Add child)
+        const insp = await js(`(async function(){
+            var t = NexaTest.inspector("${P}menu", {});
+            await new Promise(function(r){ setTimeout(r, 200); });
+            var rows = NexaTest.rows(t.box);
+            var labels = rows.map(function(r){ return r.label; });
+            var itemsRow = rows.find(function(r){ return r.id === "items"; });
+            // Expand Export (items#3) and Data Format (items#3#1) inside the Inspector's own tree
+            var tree = t.box.querySelector("knx-tree");
+            if (tree && typeof tree.toggle === "function") {
+                tree.toggle("items#3");
+                await new Promise(function(r){ setTimeout(r, 120); });
+                tree.toggle("items#3#1");
+                await new Promise(function(r){ setTimeout(r, 120); });
+                // An item that HAS children keeps its own fields in a "Properties" section, which starts shut so
+                // that what shows under the item is its structure. The fields are still there; open it to reach them.
+                tree.toggle("items#3/@props");
+                await new Promise(function(r){ setTimeout(r, 120); });
+            }
+            var expRow = t.box.querySelector('[data-id="items#3"]');
+            var fmtRow = t.box.querySelector('[data-id="items#3#1"]');
+            var csvRow = t.box.querySelector('[data-id="items#3#1#0"]');
+            var pvFieldRow = t.box.querySelector('[data-id="items#3.previewOpen"]');
+            var propsSection = t.box.querySelector('[data-id="items#3/@props"]');
+            var addChildBtn = expRow ? expRow.querySelector('[title*="Add child"]') : null;
+            if (addChildBtn) addChildBtn.click();
+            await new Promise(function(r){ setTimeout(r, 200); });
+            var addedChildRow = !!t.box.querySelector('[data-id="items#3#4"]');
+            var dbg = { btn: !!addChildBtn, kids: t.props && t.props.items && t.props.items[3] && t.props.items[3].children ? t.props.items[3].children.length : -1, row4: addedChildRow };
+            t.destroy();
+            return {
+                labels: labels,
+                itemsSummary: itemsRow ? itemsRow.value : "",
+                hasNestedInTree: !!(expRow && fmtRow && csvRow),
+                hasPerParentPreview: !!pvFieldRow,
+                hasPropsSection: !!propsSection,
+                addedChildRow: addedChildRow,
+                dbg: dbg
+            };
+        })()`);
+        assert.ok(insp.labels.includes('Menu layout') && insp.labels.includes('Menu items') && insp.labels.includes('Preview open (editor)'), 'inspector exposes Menu props: ' + JSON.stringify(insp.labels));
+        assert.strictEqual(insp.hasNestedInTree, true, 'nested menu items appear directly as child rows in the Inspector Properties Tree');
+        assert.strictEqual(insp.hasPerParentPreview, true, 'parent item exposes per-parent Preview open (editor) toggle, inside its Properties section');
+        assert.strictEqual(insp.hasPropsSection, true, 'an item with children folds its own fields into a Properties section, so its submenu reads as structure');
+        assert.strictEqual(insp.addedChildRow, true, 'clicking + Add child on a parent row adds a nested child directly in the Inspector tree: ' + JSON.stringify(insp.dbg));
     });
 
     await ok('no JavaScript errors or warnings while drawing them', async () => {

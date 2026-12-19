@@ -139,18 +139,27 @@ export const BASE_CSS = css`
         display: block; width: 100%; height: 100%; box-sizing: border-box; min-width: 0;
         font-family: var(--nexa-fonts-body, "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
         color: var(--fg); letter-spacing: 0.16px;
-        --fs: var(--nexa-fontSizes-sm, 14px); --fs-label: var(--nexa-fontSizes-xs, 12px);
-        --h: 40px; --px: 16px; --gap: 8px; --icon: 16px;
+        /* Density (the frame this sits in sets --nexa-density, 0.1 to 1, and nested frames multiply it): the
+           component's own sizes shrink with it, so a tighter frame really is tighter and not just closer together.
+           The base values are untouched -- "md" is still 40 px tall at 100 % -- and each is multiplied where it is
+           used. A :host rule beats inheritance, which is why this has to be done here in the component and cannot
+           be imposed from the frame around it. */
+        --d: var(--nexa-density, 1);
+        --fs-base: var(--nexa-fontSizes-sm, 14px); --fs-label-base: var(--nexa-fontSizes-xs, 12px);
+        --h-base: 40px; --px-base: 16px; --gap-base: 8px; --icon-base: 16px;
+        --fs: calc(var(--fs-base) * var(--d)); --fs-label: calc(var(--fs-label-base) * var(--d));
+        --h: calc(var(--h-base) * var(--d)); --px: calc(var(--px-base) * var(--d));
+        --gap: calc(var(--gap-base) * var(--d)); --icon: calc(var(--icon-base) * var(--d));
         --r: var(--nexa-radii-md, 4px);
         --ease: cubic-bezier(0.2, 0, 0.38, 0.9); --t: var(--nexa-durations-faster, 110ms);
         --mono: var(--nexa-fonts-mono, "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace);
         --ring: var(--cp-focusRing, #0f62fe);
         font-size: var(--fs); line-height: 1.43;
     }
-    :host([data-size="xs"]) { --fs: var(--nexa-fontSizes-xs, 12px); --h: 24px; --px: 8px; --gap: 4px; --icon: 12px; }
-    :host([data-size="sm"]) { --fs: var(--nexa-fontSizes-sm, 14px); --h: 32px; --px: 12px; --gap: 6px; --icon: 14px; }
-    :host([data-size="lg"]) { --fs: var(--nexa-fontSizes-md, 16px); --h: 48px; --px: 16px; --gap: 10px; --icon: 18px; --fs-label: var(--nexa-fontSizes-sm, 14px); }
-    :host([data-size="xl"]) { --fs: var(--nexa-fontSizes-md, 16px); --h: 64px; --px: 16px; --gap: 12px; --icon: 20px; --fs-label: var(--nexa-fontSizes-sm, 14px); }
+    :host([data-size="xs"]) { --fs-base: var(--nexa-fontSizes-xs, 12px); --h-base: 24px; --px-base: 8px; --gap-base: 4px; --icon-base: 12px; }
+    :host([data-size="sm"]) { --fs-base: var(--nexa-fontSizes-sm, 14px); --h-base: 32px; --px-base: 12px; --gap-base: 6px; --icon-base: 14px; }
+    :host([data-size="lg"]) { --fs-base: var(--nexa-fontSizes-md, 16px); --h-base: 48px; --px-base: 16px; --gap-base: 10px; --icon-base: 18px; --fs-label-base: var(--nexa-fontSizes-sm, 14px); }
+    :host([data-size="xl"]) { --fs-base: var(--nexa-fontSizes-md, 16px); --h-base: 64px; --px-base: 16px; --gap-base: 12px; --icon-base: 20px; --fs-label-base: var(--nexa-fontSizes-sm, 14px); }
     /* Text case: text-transform is inherited, so one rule on the host reaches every word inside. Values and units opt out with .nocase. */
     :host([data-case="upper"]) { text-transform: uppercase; }
     :host([data-case="lower"]) { text-transform: lowercase; }

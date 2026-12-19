@@ -68,6 +68,21 @@ export const CHART_CSS = css`
         min-height: 0;
         user-select: none;
         box-sizing: border-box;
+
+        /* Density: the frame around the chart publishes --nexa-density (1 = normal, 0.5 = half), and every text
+           size below is written against it, so a chart in a tighter frame carries tighter text. The sizes here are
+           the chart's own -- a legend at 11px, a tick at 10px -- and not the --fs of core.js BASE_CSS, which is the
+           size of a BUTTON's label; a chart that borrowed that would draw its legend as large as a form control.
+           So the multiply is repeated here rather than inherited.
+
+           --ch-d is SOFTENED, 0.5 + d / 2, and it is the same curve as denseFont() in this file: chart text is the
+           smallest text on a page already, and halving it outright makes a chart no one can read. A frame at 50 %
+           draws its chart text at 75 %. The two must stay in step -- the legend is HTML and the tick beside it is
+           painted into the canvas, so a chart whose halves shrank at different rates would look broken, not tight.
+
+           The canvas cannot use any of this: a var() means nothing to ctx.font. That side reads the number through
+           _colors().density and denseFont(). */
+        --ch-d: calc(0.5 + var(--nexa-density, 1) / 2);
     }
 
     .chart-container {
@@ -97,7 +112,7 @@ export const CHART_CSS = css`
     .gesture-hint {
         position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
         padding: 6px 12px; border-radius: 4px; background: rgba(0, 0, 0, 0.72); color: #fff;
-        font: 12px/1.3 var(--nexa-fonts-body, sans-serif); white-space: nowrap;
+        font: calc(12px * var(--ch-d)) / 1.3 var(--nexa-fonts-body, sans-serif); white-space: nowrap;
         pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 6;
     }
     .gesture-hint.on { opacity: 1; }
@@ -125,7 +140,7 @@ export const CHART_CSS = css`
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 4px;
         padding: 3px 8px;
-        font-size: 10.5px;
+        font-size: calc(10.5px * var(--ch-d));
         cursor: pointer;
         display: flex;
         align-items: center;
@@ -180,7 +195,7 @@ export const CHART_CSS = css`
         border: none;
         padding: 6px 12px;
         color: var(--fg, #161616);
-        font-size: 12px;
+        font-size: calc(12px * var(--ch-d));
         font-family: var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif);
         text-align: left;
         cursor: pointer;
@@ -197,7 +212,7 @@ export const CHART_CSS = css`
     }
 
     .menu-icon {
-        font-size: 12px;
+        font-size: calc(12px * var(--ch-d));
         opacity: 0.85;
     }
 
@@ -207,7 +222,7 @@ export const CHART_CSS = css`
         flex-wrap: wrap;
         gap: 2px 14px;
         padding: 4px 10px 6px 52px;
-        font-size: 11px;
+        font-size: calc(11px * var(--ch-d));
         line-height: 1.4;
         color: var(--fg-muted, #a0aec0);
         max-height: 40%;
@@ -247,7 +262,7 @@ export const CHART_CSS = css`
        or a table */
     .c-main { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: row; }
     .c-main > .plot { flex: 1 1 auto; min-width: 0; }
-    .legend .lg-item { font-size: var(--lg-size, 11px); }
+    .legend .lg-item { font-size: calc(var(--lg-size, 11px) * var(--ch-d)); }
     .lg-swatch.sw-sq { width: 10px; height: 10px; border-radius: 2px; }
     .lg-swatch.sw-dot { width: 9px; height: 9px; border-radius: 50%; }
     .legend.v { padding: 8px 10px; max-height: none; max-width: 40%; flex-direction: column; flex-wrap: nowrap; align-items: stretch; overflow: auto; }
@@ -263,7 +278,7 @@ export const CHART_CSS = css`
     .legend.table { display: block; padding: 4px 10px 6px; }
     .legend.v.table { max-width: 50%; }
     .legend.table.inside { padding: 2px 4px; }
-    .lg-table { border-collapse: collapse; font-size: var(--lg-size, 11px); width: auto; }
+    .lg-table { border-collapse: collapse; font-size: calc(var(--lg-size, 11px) * var(--ch-d)); width: auto; }
     .legend.table:not(.inside):not(.v) .lg-table { width: 100%; }
     .lg-table th {
         font-weight: 600; color: var(--fg-muted, #a0aec0); text-align: right; padding: 2px 6px;
@@ -283,7 +298,7 @@ export const CHART_CSS = css`
         position: absolute; left: 50%; top: 6px; transform: translateX(-50%); z-index: 3; pointer-events: none; white-space: nowrap;
         padding: 2px 7px; border-radius: var(--r, 4px); border: 1px dashed var(--bd, #2c3235);
         background: color-mix(in srgb, var(--panel, #181b1f) 85%, transparent);
-        color: var(--fg-muted, #a0aec0); font: 500 10px/1.4 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif);
+        color: var(--fg-muted, #a0aec0); font: 500 calc(10px * var(--ch-d)) / 1.4 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif);
     }
 
     /* the range buttons above a time chart (time-chart.js) */
@@ -291,7 +306,7 @@ export const CHART_CSS = css`
     .rb-group { display: inline-flex; border: 1px solid var(--bd, #2c3235); border-radius: var(--r, 4px); overflow: hidden; flex-shrink: 1; min-width: 0; }
     .rb-btn {
         border: 0; border-right: 1px solid var(--bd, #2c3235); background: none; color: var(--fg-muted, #a0aec0);
-        font: 500 11px/1 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif);
+        font: 500 calc(11px * var(--ch-d)) / 1 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif);
         padding: 5px 9px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums;
     }
     .rb-group .rb-btn:last-child { border-right: 0; }
@@ -299,7 +314,7 @@ export const CHART_CSS = css`
     .rb-btn.on { background: var(--cp-solid, #0f62fe); color: var(--cp-contrast, #fff); }
     .rb-fill { flex: 1 1 auto; }
     .rb-now { border: 1px solid var(--bd, #2c3235); border-radius: var(--r, 4px); color: var(--fg, #fff); }
-    .rb-live { display: inline-flex; align-items: center; gap: 5px; font: 500 11px/1 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif); color: var(--fg-muted, #a0aec0); padding: 0 2px; }
+    .rb-live { display: inline-flex; align-items: center; gap: 5px; font: 500 calc(11px * var(--ch-d)) / 1 var(--nexa-fonts-body, "IBM Plex Sans", system-ui, sans-serif); color: var(--fg-muted, #a0aec0); padding: 0 2px; }
 
     .tooltip-rows {
         display: flex;
@@ -324,7 +339,7 @@ export const CHART_CSS = css`
         align-items: center;
         justify-content: center;
         color: var(--fg-muted, #6f6f6f);
-        font-size: var(--fs-label, 12px);
+        font-size: calc(var(--fs-label, 12px) * var(--ch-d));
         pointer-events: none;
         gap: 6px;
     }
@@ -338,7 +353,7 @@ export const CHART_CSS = css`
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         border-radius: 4px;
         padding: 8px 12px;
-        font-size: 11px;
+        font-size: calc(11px * var(--ch-d));
         line-height: 1.4;
         white-space: nowrap;
         z-index: 10;
@@ -349,7 +364,7 @@ export const CHART_CSS = css`
 
     .tooltip-time {
         color: #a0aec0;
-        font-size: 10px;
+        font-size: calc(10px * var(--ch-d));
         margin-bottom: 4px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         padding-bottom: 3px;
@@ -379,7 +394,7 @@ export const CHART_CSS = css`
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 4px;
         padding: 4px 9px;
-        font-size: 10px;
+        font-size: calc(10px * var(--ch-d));
         cursor: pointer;
         display: flex;
         align-items: center;
@@ -485,10 +500,47 @@ export class ChartElement extends UIElement {
         // ---- canvas ----------------------------------------------------------------------------
         _plotEl() { return this.renderRoot?.querySelector(".plot") || null; }
 
+        /**
+         * Make every `ctx.font = "..."` of this chart follow the density of the frame it sits in.
+         *
+         * Why it is done HERE, once, and not at each call: a chart draws its text straight onto the canvas, and
+         * there are about ninety-five such lines spread over nineteen chart files -- `ctx.font = "10px X"`,
+         * `ctx.font = "600 " + s + "px " + f`, and so on. Rewriting every one of them would mean the same edit
+         * ninety-five times, a chart missed is a chart that silently keeps full-size text, and the next chart
+         * anyone writes would have to remember the rule. `font` is an accessor on the 2D context, so wrapping it
+         * at the one place the context is made covers every chart, including charts not yet written.
+         *
+         * It is kept honest by parsing the font the way CSS writes it: the size is the one `<number>px` token,
+         * and everything around it -- `600`, `italic`, `/1.3`, the family -- is handed back untouched. Anything
+         * it cannot read with certainty is passed through as it came.
+         */
+        _followDensity(ctx) {
+            if (!ctx || ctx.__nexaDensityFont) return ctx;
+            const chart = this;
+            const own = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font");
+            if (!own || !own.set || !own.get) return ctx;            // a browser that does not expose it: leave it alone
+            Object.defineProperty(ctx, "font", {
+                configurable: true,
+                get() { return own.get.call(this); },
+                set(v) {
+                    const text = String(v);
+                    // the size token: a number followed by px, not part of a line-height (`12px/1.3` is fine --
+                    // the size is still the px) and not part of a family name
+                    const scaled = text.replace(/(^|[\s/(])(\d*\.?\d+)px/, (all, lead, num) => {
+                        const px = chart.denseFont(parseFloat(num));
+                        return lead + px + "px";
+                    });
+                    own.set.call(this, scaled);
+                }
+            });
+            ctx.__nexaDensityFont = true;
+            return ctx;
+        }
+
         setupCanvas() {
             this.canvas = this.renderRoot.querySelector("canvas");
             if (!this.canvas) return;
-            this.ctx = this.canvas.getContext("2d");
+            this.ctx = this._followDensity(this.canvas.getContext("2d"));
             if (this.canvas.style.width || this.canvas.style.height) { this.canvas.style.width = ""; this.canvas.style.height = ""; }
             this.resizeCanvas();
         }
@@ -549,6 +601,45 @@ export class ChartElement extends UIElement {
             return true;
         }
 
+        /**
+         * How tight this chart is drawn, 1 to 0.1: the density of the frame it sits in, which that frame publishes
+         * as `--nexa-density` (frames multiply, so a chart two frames deep already reads the total here).
+         *
+         * The canvas needs it as a NUMBER. Everything the chart draws into its canvas is sized in JavaScript --
+         * `ctx.font = "10px ..."` -- and a CSS variable means nothing there, so the number has to be read out and
+         * multiplied in by hand. The chart's HTML chrome (legend, tooltip, buttons) does not use this: it is
+         * styled by CHART_CSS, which multiplies by `--ch-d` in the stylesheet itself.
+         */
+        densityScale() {
+            const raw = parseFloat(getComputedStyle(this).getPropertyValue("--nexa-density"));
+            if (!isFinite(raw) || raw <= 0) return 1;
+            return Math.min(1, Math.max(0.1, raw));
+        }
+
+        /**
+         * A canvas text size at this chart's density.
+         *
+         * Chart text does NOT shrink as far as the frame does, and that is deliberate. A frame at 50 % still reads
+         * at 50 %, but an axis label is already the smallest text on the page at full size: taken to half it is
+         * unreadable, and a chart whose numbers cannot be read has lost the thing it is for. So the density is
+         * softened -- at 50 % the text is drawn at 75 % -- and then held at 8px, below which Chrome's hinting
+         * stops separating the digits anyway.
+         *
+         * A flat floor alone was tried first and was wrong: with `Math.max(7, n * k)` a 10px tick and an 11px
+         * legend both landed on 7px at half density, and the chart lost the size difference that says which text
+         * is which. Softening keeps them apart (10 -> 7.5, 11 -> 8.3) for as long as there is room to.
+         *
+         * @param {number} px the size the chart would draw at full size
+         * @param {number} [d] the density, when the caller already has it (one getComputedStyle instead of many)
+         */
+        denseFont(px, d) {
+            const k = d === undefined ? this.densityScale() : d;
+            const n = Number(px) || 0;
+            if (k >= 1 || !n) return n;
+            const soft = 0.5 + k / 2;                       // 1 -> 1, 0.5 -> 0.75, 0.1 -> 0.55
+            return Math.max(8, Math.round(n * soft * 10) / 10);
+        }
+
         _colors() {
             const cs = getComputedStyle(this);
             return {
@@ -558,7 +649,14 @@ export class ChartElement extends UIElement {
                 band: cs.getPropertyValue("--panel-bg-subtle").trim() || "rgba(127, 127, 127, 0.12)",
                 accent: cs.getPropertyValue("--cp-solid").trim() || "#3b82f6",
                 // the canvas text is the theme's body font (Carbon charts: Plex Sans)
-                font: cs.getPropertyValue("--nexa-fonts-body").trim() || '"IBM Plex Sans", system-ui, sans-serif'
+                font: cs.getPropertyValue("--nexa-fonts-body").trim() || '"IBM Plex Sans", system-ui, sans-serif',
+                // the density of the frame this chart sits in, for the text it draws into the canvas (see
+                // densityScale): every chart already reads this object, so no chart has to ask for it separately
+                density: (function () {
+                    const raw = parseFloat(cs.getPropertyValue("--nexa-density"));
+                    if (!isFinite(raw) || raw <= 0) return 1;
+                    return Math.min(1, Math.max(0.1, raw));
+                })()
             };
         }
 

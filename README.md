@@ -2,8 +2,8 @@
 
 A themed component library for **Nexa Dashboard**: 43 form, display, feedback, navigation, layout and chart components. It is a normal Nexa plugin, built only on the Nexa component SDK, so it is also the example to follow when you **build your own UI library**.
 
-- **Form**: Button, Input, Textarea, Number Input, Password Input, Date Time, Date Range, Checkbox, Switch, Radio Group, Segmented Control, Select, Combobox, Slider, Tags Input, Pin Input, Rating, and **Form**: a container that makes them one form (rules, errors, On Submit).
-- **Display & feedback**: Text, Heading, Badge, Tag, Card, Avatar, Stat, Alert, Progress (a bar or a circle), Spinner, Skeleton, Separator, Empty State, Timeline, Fieldset.
+- **Form**: Button, Menu (nested dropdown button menu in 4 layouts: Cascading flyout, Accordion tree, Rich cascading, Miller columns), Input, Textarea, Number Input, Password Input, Date Time, Date Range, Checkbox, Switch, Radio Group, Segmented Control, Select, Combobox, Slider, Tags Input, Pin Input, Rating, and **Form**: a container that makes them one form (rules, errors, On Submit).
+- **Display & feedback**: Text, Heading, Marquee (horizontal / vertical scrolling text & multi-message ticker with seamless loop, scroll-across, bounce, overflow-only mode, edge fade, and Play/Pause/Reset actions), Badge, Tag, Card, Avatar, Stat, Alert, Progress (a bar or a circle), Spinner, Skeleton, Separator, Empty State, Timeline, Fieldset.
 
 - **Layout & Navigation**: Tabs — each tab has a panel you drop components into (the SDK's *slots*); Accordion, Collapsible and Steps — sections that open and close (their height can follow their content); Pagination — IBM Carbon-inspired pagination bar.
 - **Embed**: Iframe — another web page (Grafana, a camera, a report), with Logic both ways.
@@ -14,6 +14,17 @@ A themed component library for **Nexa Dashboard**: 43 form, display, feedback, n
 - **Case of what is typed** (group Data: As typed / UPPERCASE / lowercase / Title Case) is on **Input** and **Textarea** only. It changes the text while it is typed or pasted, so the value that is checked and written is in that case. Title Case makes every word start with a capital and the rest lower case. The caret stays where the person is typing, an IME composition is left alone, and a value arriving from a tag is not rewritten. Password, Number and Slider do not have it (a password must never be changed silently).
 
 In the editor they are in the palette under **UI · Form**, **UI · Display**, **UI · Layout** and **UI · Charts**.
+
+### Menu
+
+A button trigger (`nexa-ui-menu`) that opens a nested dropdown menu with arbitrary depth.
+
+- **Layouts (`menuStyle`)**: `cascading` (Classic Carbon flyout), `tree` (inline accordion tree with live search filter), `rich` (icon tiles + descriptions + badges flyout), and `columns` (Miller multi-pane card with breadcrumb bar).
+- **Items**: native nested list directly in the Inspector's Properties Tree (**Content → Menu items** — click `+` on any item to add nested children, or drag-and-drop onto another item to nest), or bind a nested `{ id, label, description, icon, shortcut, badge, danger, disabled, children: [...] }` array to **Data → Menu items from data**.
+- **Design preview**: toggle **Preview open (editor)** on the Menu or on any parent item to preview nested submenus live on the Design canvas (ignored on deployed pages).
+- **Two-way value**: `Value (read)` / `Value (write)` holds and writes the selected leaf item's `id`.
+- **Events**: `select` (`{ id, label, path, item }`), `change` (`{ value, id, label, path, item }`), `open`, `close`, `writeError`.
+- **Actions**: `openMenu`, `closeMenu`, `toggleMenu`.
 
 ### Iframe
 
@@ -94,7 +105,56 @@ The usual wiring: **On Submit** → API Call (or a Function) → Update Form **D
 - Variants: Line (Carbon), Contained (Carbon), Pills. **Tabs on** (Style) puts the strip on any of the four sides: *Top* (the default), *Bottom*, *Left* or *Right* — the panel always takes the rest. *Fill the width* makes all tabs the same width.
 - **Tab area (%)** (Style, the tabs on the left or the right): how much of the width the strip takes, 5 % to 50 % (25 % by default). At 5 % the strip is a sliver: use it when the tabs are icons only.
 - **Too many tabs for the width** (the height, with the tabs on the left or the right): they scroll by themselves (Style › *Scroll the tabs when they do not fit*, on by default). A button appears at the end that has more tabs behind it, the mouse wheel over the list moves it sideways (at an end, or with nothing to scroll, the page scrolls as usual), and the tab you choose (a click, the keys, Logic *Show a tab*) is always brought into view. With *Fill the width* a tab stays at least 96 px and the rest scroll, instead of many crushed tabs. Off: the tabs are as before.
-- A tab's value names its panel. If you rename a value, that tab gets a new, empty panel. The old panel is kept but hidden until the value comes back.
+- A tab's value names its panel. If you rename a value, that tab gets a new, empty panel. The old panel is kept but hidden until the value comes back. Moving a row up or down is safe: a row keeps its name wherever you put it.
+- **A strip that also holds components of its own** — a navbar or a header with a logo, a search box and a user menu beside the tabs — is the **Nav Bar** component. Tabs once carried such rows itself (*Kind: Layout*); a screen saved with them keeps its tabs and loses those rows when it is opened.
+
+### Nav Bar (`nexa-ui-navbar`)
+
+A **navbar or a header**: one strip whose cells are either a **Tab** or a **Layout** frame, so a logo, a search box, a status light and a user menu can sit on the same strip as the tabs. A Tab shows its own panel; a Layout cell is a frame of the page drawn in the strip itself, which you fill by dropping components into it. With no tab at all it is a plain header with one panel below it.
+
+- **Cells** (Content) is the strip, in order. Each row: *Cell* (Tab or Layout), *Value*, *Label*, *Icon* and *Disabled* (tabs), and **Size along the strip**.
+- **Size along the strip** is on the cell's own row, for **both** kinds of cell — there is nowhere else to set it:
+  - **hug**: as big as its content;
+  - **fill**: an equal share of whatever the hugging cells leave. An **empty** Layout cell set to *fill* is a **spacer**: it pushes everything after it to the far end;
+  - **a number**: that many px;
+  - **a number with a %** (`25%`): that share of the strip’s whole length, so the cell grows and shrinks with the Nav Bar.
+  It is the cell's width on a Top or Bottom strip and its height on a Left or Right one. Across the strip a cell always takes the whole of it.
+- **The strip is uniform and grows.** Every cell is the same height as the rest, and a cell with more in it makes the whole strip taller — the strip is never a percentage of the component, so resizing the Nav Bar never changes the height of a tab.
+- **Strip on** (Style): *Top* (the default), *Bottom*, *Left* or *Right*; the panel always takes the rest. **Strip width** (Style) is how wide a Left or Right strip is; a Top or Bottom strip has no such number, because its height is its tallest cell.
+- **Strip shadow** (Style): *None* (the default), *Card*, *Raised* or *Floating* -- the same four a frame's Shadow field offers, under the same names. It is cast towards the content, not always downwards: a Top strip casts down, a Bottom strip up, a Left strip to the right, so the strip reads as lying over the page rather than beside it.
+- **Variants**: *Underline* (the default), *Segmented*, *Folder*, *Plain* (a minimal header: no decoration, a line under the strip) and *Sidebar* (a filled block for the chosen row, meant for a Left or Right strip). A variant styles the **tabs only**: it never gives the strip a padding or a gap of its own, which is what keeps every cell the same height.
+- **Accent thickness** (Style) is the thickness of Underline's line. **Label alignment** and **Wrap labels** work as they do in Tabs.
+- **Value** is the value of the tab shown. Bind it and it works both ways. **On Change** fires when the tab changes. Logic actions: **Show a tab** (`value`), **Next tab**, **Previous tab** — all three walk the tabs and never stop on a Layout cell. Keyboard: ← → (↑ ↓ on a Left or Right strip), Home, End.
+- A cell's value names its frame, and a cell keeps its name wherever you move it to, so reordering the strip never empties a frame.
+
+**A small screen.** Nothing is ever moved into a shape you did not lay out:
+
+- **Hide below (px)**, on a cell's row: the cell is left out once the Nav Bar itself is narrower than that number (its height, on a Left or Right strip). It measures the **Nav Bar**, not the screen, so one inside a narrow column behaves correctly too. In the editor the cell is still drawn, faded, so you can select it and change the number. On a page it is simply not there — nothing is re-arranged to replace it.
+- **When the tabs do not fit** (Behaviour): *Scroll* (the default) or *Nothing*. It is about the strip only.
+- Every property takes a binding, so a genuinely different small-screen navbar is a different **Cells** list at that breakpoint.
+
+**Two navigations, not one.** A Nav Bar has a **strip** and a **drawer**, and each stands on its own:
+
+| | Strip | Drawer |
+|---|---|---|
+| its cells | **Cells** | **Drawer cells** — its own list |
+| its shape | along its side | down the left or the right |
+| switched on by | **Show the strip** | **Show the drawer (☰)** |
+
+Either can be off: a strip only, a drawer only, or both at once. The drawer is **not** where the strip's tabs go when they run out of room — what is in it is yours to decide, and it is reached by a **☰** button that floats in a corner.
+
+**One chosen tab, two ways to choose it.** A Tab in the drawer and a Tab in the strip **with the same Value are the same tab**: both light up when it is chosen, and either one chooses it. The Nav Bar has one `value`, one `On Change` and one panel, however many surfaces offer it. Give a drawer tab a Value of its own and it is a tab the strip does not show.
+
+- **Drawer on** (Behaviour): *Left* or *Right*. The ☰ goes to that same corner, and moves to the drawer's inner edge while it is open, so it can always shut it again.
+- **Drawer width**: a number of px (`280`) or a **percentage of the Nav Bar** (`40%`), which keeps it in proportion however wide the Nav Bar is.
+- **☰ icon**: three bars, three bars with the last one short, three dots, or a grid.
+- The ☰ floats rather than sitting in the strip, so it never takes a cell's room — the strip you lay out is the strip you get.
+- **Open, the ☰ becomes an ✕ inside the drawer.** While the drawer is what is on show the button belongs to it, so it moves into the drawer's own corner — which is also what keeps it off the strip's tabs.
+- **Hide below** works in both lists, so either surface can drop a cell on a narrow Nav Bar.
+- A layout cell of the drawer is as tall as what you put in it: the drawer is a column of cells, so one that grew would push the rest out of sight.
+- The drawer covers only its own Nav Bar, never the page, so two Nav Bars on one screen do not fight.
+
+Screenshots: `screenshots/navbar-light.png`, `screenshots/navbar-dark.png` (`node screenshots/scripts/navbar.js`) and `screenshots/navbar-responsive-light.png`, `screenshots/navbar-responsive-dark.png` (`node screenshots/scripts/navbar-responsive.js`).
 
 ### Accordion, Collapsible and Steps (`nexa-ui-accordion`, `nexa-ui-collapsible`, `nexa-ui-steps`)
 
@@ -635,6 +695,13 @@ Big values with their context (ISA-101: a value is never shown alone), one **til
 
 **Prefix and suffix** (a tile's Numbers, the same in the Gauge and the Bar Gauge): **Prefix** before the number (`Rp`, `$`), **Suffix / unit** after it (`kWh`, `%`), both drawn smaller beside the value: `Rp 1,250,000`, `42,512 kWh`. A value text (`0=Off`) is a word and gets neither.
 
+**Value kind** (KPI tiles only — Gauge, Bar Gauge and Pie keep plain numbers):
+- **A number** (the default): formatted with prefix, unit, notation, decimals and value texts as before.
+- **A length of time (a duration):** choose the incoming unit (`ms` / `s` / `m` / `h`) and display style (`auto` e.g. `1h 05m`, `h:mm:ss`, `mm:ss`, `Days and hours`, or `The largest unit only` using Decimals). Progress bar to target and delta (as `%` or duration) work; Excel export keeps the raw number with its duration unit.
+- **A date / A time of day / A date and a time:** read from Unix ms, Unix seconds, or ISO 8601 text; display as `Short`, `With seconds`, `Long`, `Relative` (auto-refreshing), or a custom pattern (`dd/MM HH:mm`, `[escaped]`) in the viewer's time zone or an IANA zone (`Asia/Jakarta`, `UTC`). Delta is shown as a duration (`▲ 2h 15m`); Excel export writes Date / Date & time cells as Excel serial dates.
+- **Text (words, not a number):** displays the latest string directly (batch number, operator, last alarm) from live tags, Set value, or KPI data; numeric-only fields (sparkline, window reducer, delta, target, progress, value texts) are hidden automatically.
+- **Value texts (`0=Off`)** still win over duration / date / time formatting when a numeric value matches.
+
 **From Logic** (select the KPI; the palette lists its nodes), as the Gauge's:
 - **KPI data** (blue): one object, `msg.payload = { kwh: 1250, pf: 0.92, sp: 1200 }`. **Inside the message**, type per tile the field of its **Value** (`kwh`; a dotted path works; empty = that tile is not set; a tile never given one reads its own name) and, if the message has one, of its **Setpoint** (it replaces the inspector's setpoint until the page reloads; empty = the inspector's). **Try it** draws the real tiles: "2 of 2 tiles set · 1 setpoint".
 - **KPI settings** (purple): its inspector.
@@ -857,6 +924,39 @@ A component's structure is the library's: accessible (keyboard, focus, ARIA; the
    **Done** saves the text in this component only (in the screen, `flow.json`). A component you do not touch keeps no copy of the library's CSS, so a newer library still reaches it. What is saved is applied **after** the library's own styles (an adopted stylesheet, last), so a rule with the library's own selector wins: `.btn { border-radius: 20px; }`. Use the theme's CSS variables to stay themeable: `color: var(--nexa-colors-fg-muted);`.
 
    The older per-part and per-state fields (*Control CSS*, *Label CSS* ...) keep working in screens that already use them, and show in the inspector only where they hold text; new work goes in the one field (a part is `:host [part~="label"] { ... }`).
+
+### Density: the frame decides how tight its components are
+
+A **frame** has a *Density* (Auto layout -> Density, 10 % to 100 %). It is not set on the component and there is no
+prop for it: everything inside the frame follows it.
+
+At 50 % a component's height, inner padding, font and icons are half what they were, and so are the frame's own
+padding and gaps. Nesting multiplies: a frame at 50 % inside another at 50 % draws at 25 %.
+
+It is **not a zoom**. The frame keeps the width it was given, nothing is scaled as a picture, text stays sharp and
+selectable, and the layout still reflows -- the numbers the component is built from are simply smaller, so more fits
+in the same space. A screen that sets no density is drawn exactly as before.
+
+A length you set in a property (a Heading's font size, a Card's padding, a Divider's thickness) follows it too.
+
+For a component of your own: the sizes come from `--fs`, `--fs-label`, `--h`, `--px`, `--gap` and `--icon` in
+`core.js` `BASE_CSS`, which already carry the density -- use them and you get it for nothing. A size variant sets
+the `--*-base` values, never the final ones. Only a length you write from a prop needs it applied by hand:
+`calc(${num(p.fontSize, 14)}px * var(--nexa-density, 1))`.
+
+**A chart follows density in its TEXT only.** Its legend, tooltip, menu, range buttons, axis labels, tick numbers
+and value texts all get tighter; the plot itself -- the margins around it, the width of a bar, the length of a tick
+-- keeps the size you arranged. A chart you have already laid out does not move when a density is set on the frame
+around it.
+
+Chart text does not shrink as far as the frame does, on purpose. An axis label is the smallest text on a page at
+full size, and halved it cannot be read, so the density is softened -- a frame at 50 % draws its chart text at
+75 % -- and held at 8px. A chart whose numbers cannot be read has lost the thing it is for.
+
+For a chart of your own, on `ChartElement` or `TimeChartElement`, there is nothing to do: the stylesheet multiplies
+by `--ch-d`, and every `ctx.font = "..."` you write is rescaled for you where the canvas context is made. If you
+need the number itself -- to leave room for a label, say -- `this.densityScale()` gives it, and
+`this.denseFont(px)` gives a text size already softened and floored.
 
 ## Build your own UI library
 
