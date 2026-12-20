@@ -304,5 +304,104 @@ withHarness({
         }
     });
 
+    // ---- KPI value kinds (duration, date, time, datetime, text) — KPI only, basis untouched ----------------
+    await ok('value kinds: KPI-only fields (Gauge / Bar Gauge / Pie untouched), visibleWhen per kind, valueKind first in Numbers', async () => {
+        const r = await js(`(function () {
+            var kpiFields = NEXA.getComponent("nexa-ui-kpi").nexa.props.tiles.item.fields;
+            var gaugeFields = NEXA.getComponent("nexa-ui-gauge").nexa.props.gauges.item.fields;
+            var barFields = NEXA.getComponent("nexa-ui-bar-gauge").nexa.props.bars.item.fields;
+            var pieFields = NEXA.getComponent("nexa-ui-pie").nexa.props.slices.item.fields;
+            var keys = Object.keys(kpiFields);
+            var numberKeys = keys.filter(function (k) { return kpiFields[k].section === "Numbers"; });
+            return {
+                gaugeHas: "valueKind" in gaugeFields,
+                barHas: "valueKind" in barFields,
+                pieHas: "valueKind" in pieFields,
+                firstNumberField: numberKeys[0],
+                numberShowsPrefix: kpiFields.prefix.visibleWhen({ valueKind: "number" }),
+                durationHidesPrefix: !kpiFields.prefix.visibleWhen({ valueKind: "duration" }),
+                durationShowsUnit: kpiFields.durationUnit.visibleWhen({ valueKind: "duration" }),
+                durationShowsProgress: kpiFields.showProgress.visibleWhen({ valueKind: "duration" }),
+                dateHidesProgress: !kpiFields.showProgress.visibleWhen({ valueKind: "date" }),
+                dateHidesDeltaAs: !kpiFields.deltaAs.visibleWhen({ valueKind: "date", deltaFrom: "previous" }),
+                textHidesSpark: !kpiFields.spark.visibleWhen({ valueKind: "text" }),
+                textHidesReduce: !kpiFields.reduceBy.visibleWhen({ valueKind: "text" }),
+                textHidesValueMap: !kpiFields.valueMap.visibleWhen({ valueKind: "text" })
+            };
+        })()`);
+        assert.deepStrictEqual(r, {
+            gaugeHas: false, barHas: false, pieHas: false,
+            firstNumberField: 'valueKind',
+            numberShowsPrefix: true, durationHidesPrefix: true, durationShowsUnit: true,
+            durationShowsProgress: true, dateHidesProgress: true, dateHidesDeltaAs: true,
+            textHidesSpark: true, textHidesReduce: true, textHidesValueMap: true
+        });
+    });
+
+    await ok('value kinds: duration, date/time/datetime (ms, s, iso), valueMap wins, and text (setValue + setData) in column and row layouts', async () => {
+        const ts = Date.UTC(2026, 9, 2, 14, 35, 7);
+        const tiles = [
+            { id: 'k1', name: 'Uptime', valueKind: 'duration', durationUnit: 's', durationStyle: 'hms', prefix: 'Rp', unit: 'x', valueMap: '0=Stopped', deltaFrom: 'previous', deltaAs: 'value', target: 7200 },
+            { id: 'k2', name: 'Last batch', valueKind: 'datetime', momentSource: 'iso', momentStyle: 'long', momentZone: 'UTC', deltaFrom: 'previous' },
+            { id: 'k3', name: 'Operator', valueKind: 'text', prefix: '$', unit: 'kg' }
+        ];
+        await mount('vk', { tileLayout: 'row', columns: 1, tiles }, { width: 480, height: 150 });
+        await js(`(function () {
+            var x = ${w('vk')};
+            x.isEditor = false;
+            x.setValue(3600, { list: "tiles", id: "k1" });
+            x.setValue(3902, { list: "tiles", id: "k1" });
+            x.setValue("2026-10-02T12:20:07Z", { list: "tiles", id: "k2" });
+            x.setValue("2026-10-02T14:35:07Z", { list: "tiles", id: "k2" });
+            x.setValue("BATCH-042", { list: "tiles", id: "k3" });
+            return 1;
+        })()`);
+        await settle();
+        const p = await plans('vk');
+        assert.strictEqual(p.k1.parts.value.text, '1:05:02');
+        assert.strictEqual(p.k2.parts.value.text, '2 Oct 2026 14:35');
+        assert.strictEqual(p.k3.parts.value.text, 'BATCH-042');
+        checkRow(p.k1, 'duration row', ['1:05:02']);
+        checkRow(p.k2, 'datetime row', ['2 Oct 2026 14:35']);
+        checkRow(p.k3, 'text row', ['BATCH-042']);
+        // delta checks: duration delta as duration, moment delta as duration (never %)
+        const deltas = await js(`(function () {
+            var x = ${w('vk')}, list = x.tileList();
+            return {
+                dur: x._tileDelta(list[0], 3902, 3600).text,
+                mom: x._tileDelta(list[1], ${ts}, ${ts - 8100000}).text,
+                txt: x._tileDelta(list[2], NaN, NaN)
+            };
+        })()`);
+        assert.strictEqual(deltas.dur, '▲ 0:05:02');
+        assert.strictEqual(deltas.mom, '▲ 2h 15m');
+        assert.strictEqual(deltas.txt, null);
+        // valueMap (0=Stopped) wins over duration format
+        await value('vk', 0, 'k1');
+        assert.strictEqual((await plans('vk')).k1.parts.value.text, 'Stopped');
+        // setData accepts text and ISO strings without skipping them
+        const res = await js(`(function () {
+            var x = ${w('vk')};
+            return x.setData({ data: { u: 120, dt: "2026-10-03T08:15:00Z", op: "Alice" }, fields: { k1: "u", k2: "dt", k3: "op" } });
+        })()`);
+        await settle();
+        assert.deepStrictEqual(res.skipped, []);
+        assert.deepStrictEqual(res.set, ['Uptime', 'Last batch', 'Operator']);
+        const p2 = await plans('vk');
+        assert.strictEqual(p2.k1.parts.value.text, '0:02:00');
+        assert.strictEqual(p2.k2.parts.value.text, '3 Oct 2026 08:15');
+        assert.strictEqual(p2.k3.parts.value.text, 'Alice');
+        // export xlsx: datetime is written as Excel serial date (s="1"), duration as number, text as string
+        const xlsx = await js(`(function () {
+            var x = ${w('vk')};
+            x._download = function () {};
+            x.exportData({ format: "xlsx" });
+            return x._lastExport.blob.text();
+        })()`);
+        assert.ok(xlsx.indexOf('s="1"><v>') !== -1, 'xlsx writes datetime cell with Excel date style s="1"');
+        assert.ok(xlsx.indexOf('<v>120</v>') !== -1, 'xlsx keeps duration as number');
+        assert.ok(xlsx.indexOf('Alice') !== -1, 'xlsx writes text tile value');
+    });
+
     console.log('\n' + passed + ' passed\nALL OK');
 });

@@ -14,7 +14,12 @@ import {
 
 const CAPS = { resizable: true, rotatable: true, flippable: false, lockable: true };
 const common = { category: CATEGORY_DISPLAY, capabilities: CAPS, css: "" };
-const px = (v, d) => num(v, d) + "px";
+// A length written by the person in a property (a font size, a padding, a thickness). It follows the density of
+// the frame the component sits in, like every length the library sets itself: without this a Heading kept its
+// full size in a frame at 50 % and spilled out of it, while everything around it had shrunk. The other sizes come
+// from --fs / --h / --px in core.js BASE_CSS, which are already multiplied there; a property cannot use those,
+// so the density is applied here instead.
+const px = (v, d) => "calc(" + num(v, d) + "px * var(--nexa-density, 1))";
 const ALIGN = { type: "enum", default: "left", group: "Style", label: "Align", style: "segmented",
     options: [{ value: "left", label: "Left", icon: "fa fa-align-left" }, { value: "center", label: "Center", icon: "fa fa-align-center" }, { value: "right", label: "Right", icon: "fa fa-align-right" }] };
 const VALIGN = { type: "enum", default: "top", group: "Style", label: "Vertical", style: "segmented",
@@ -68,6 +73,277 @@ export const heading = defineUI({
     view: class extends TextView {
         tag() { return "h"; }
         updated(c) { super.updated(c); this.style.setProperty("font-family", this.p.fontFamily || ""); }
+    }
+});
+
+// =================================================================================================
+// Marquee (derived from Text: horizontal / vertical scrolling text & multi-message ticker)
+// =================================================================================================
+const MARQUEE_CSS = css`
+    .mq {
+        width: 100%; height: 100%; display: flex; overflow: hidden; position: relative; box-sizing: border-box;
+        align-items: var(--mq-ai, center); justify-content: var(--mq-jc, flex-start);
+    }
+    .mq.vertical { flex-direction: column; align-items: stretch; justify-content: var(--mq-jc, flex-start); }
+    .mq.fade-x {
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--mq-fade), #000 calc(100% - var(--mq-fade)), transparent);
+        mask-image: linear-gradient(to right, transparent, #000 var(--mq-fade), #000 calc(100% - var(--mq-fade)), transparent);
+    }
+    .mq.fade-y {
+        -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--mq-fade), #000 calc(100% - var(--mq-fade)), transparent);
+        mask-image: linear-gradient(to bottom, transparent, #000 var(--mq-fade), #000 calc(100% - var(--mq-fade)), transparent);
+    }
+    .track { display: inline-flex; align-items: center; white-space: nowrap; will-change: transform; }
+    .mq.vertical .track { display: flex; flex-direction: column; align-items: stretch; white-space: normal; width: 100%; }
+    .group { display: inline-flex; align-items: center; flex-shrink: 0; }
+    .mq.vertical .group { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+    .msg { margin: 0; overflow-wrap: anywhere; }
+    .sep { opacity: 0.6; user-select: none; }
+    .mq.anim .track {
+        animation-name: var(--mq-anim);
+        animation-duration: var(--mq-dur, 8s);
+        animation-delay: var(--mq-delay, 0ms);
+        animation-timing-function: linear;
+        animation-iteration-count: var(--mq-iter, infinite);
+        animation-direction: var(--mq-dir, normal);
+        animation-fill-mode: both;
+        animation-play-state: var(--mq-play, running);
+    }
+    .mq.anim.hover-pause:hover .track { animation-play-state: paused; }
+    .mq.static .track { animation: none; transform: none; }
+    @keyframes mq-x { from { transform: translate3d(var(--mq-from, 0px), 0, 0); } to { transform: translate3d(var(--mq-to, 0px), 0, 0); } }
+    @keyframes mq-x-b { from { transform: translate3d(var(--mq-from, 0px), 0, 0); } to { transform: translate3d(var(--mq-to, 0px), 0, 0); } }
+    @keyframes mq-y { from { transform: translate3d(0, var(--mq-from, 0px), 0); } to { transform: translate3d(0, var(--mq-to, 0px), 0); } }
+    @keyframes mq-y-b { from { transform: translate3d(0, var(--mq-from, 0px), 0); } to { transform: translate3d(0, var(--mq-to, 0px), 0); } }
+    @media (prefers-reduced-motion: reduce) {
+        .mq.anim .track { animation: none; transform: none; }
+    }
+`;
+
+function marqueeItems(raw) {
+    if (Array.isArray(raw)) return raw.map((v) => String(v === undefined || v === null ? "" : v).trim()).filter(Boolean);
+    if (raw === undefined || raw === null) return [];
+    return String(raw).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+}
+
+export const marquee = defineUI({
+    ...common,
+    id: PREFIX + "marquee",
+    textCase: "none",
+    label: "Marquee",
+    icon: "fa fa-arrows-h",
+    size: { w: 320, h: 40 },
+    help: "Scrolling text or multi-message ticker (horizontal or vertical) with seamless loop, scroll-across, bounce, overflow-only mode, edge fade and play/pause control.",
+    groups: ["Content", "Marquee", "Behaviour", "Style", CSS_GROUP],
+    properties: {
+        text: {
+            type: "text", default: "Line 1 running normally\nShift A output: 1,240 pcs", group: "Content", label: "Text", rows: 3,
+            help: "One message, or several messages separated by new lines (or an array from a binding / Logic)."
+        },
+        separator: {
+            type: "string", default: "•", group: "Content", label: "Separator between messages",
+            help: "Shown between multiple messages in horizontal mode (e.g. • or —). Empty for spacing only."
+        },
+        direction: {
+            type: "enum", default: "left", group: "Marquee", label: "Direction", style: "segmented",
+            options: [
+                { value: "left", label: "Left" }, { value: "right", label: "Right" },
+                { value: "up", label: "Up" }, { value: "down", label: "Down" }
+            ]
+        },
+        mode: {
+            type: "enum", default: "seamless", group: "Marquee", label: "Mode",
+            options: [
+                { value: "seamless", label: "Seamless loop" },
+                { value: "scroll", label: "Scroll across" },
+                { value: "bounce", label: "Bounce (back & forth)" }
+            ]
+        },
+        speed: {
+            type: "number", default: 60, min: 5, max: 1000, step: 5, unit: "px/s", group: "Marquee", label: "Speed",
+            help: "Pixels per second: short and long messages move at the same pace."
+        },
+        gap: {
+            type: "number", default: 48, min: 0, max: 400, step: 4, unit: "px", group: "Marquee", label: "Gap",
+            help: "Space between repeated messages in Seamless mode (and between multiple messages)."
+        },
+        delay: { type: "number", default: 0, min: 0, max: 60000, step: 100, unit: "ms", group: "Marquee", label: "Start delay" },
+        loops: {
+            type: "number", default: 0, min: 0, max: 1000, step: 1, group: "Marquee", label: "Loops (0 = forever)",
+            help: "0 = infinite. A number > 0 stops after that many passes and fires On Complete."
+        },
+        running: {
+            type: "boolean", default: true, group: "Behaviour", label: "Running",
+            help: "Turn off (or bind to a tag/variable) to pause."
+        },
+        pauseOnHover: { type: "boolean", default: true, group: "Behaviour", label: "Pause on hover" },
+        onlyWhenOverflow: {
+            type: "boolean", default: false, group: "Behaviour", label: "Only scroll when text overflows",
+            help: "When the message fits inside the box, it stays still (aligned by Align / Vertical)."
+        },
+        fontSize: { type: "number", default: "{token:fontSizes.sm}", tokens: "fontSizes", min: 1, unit: "px", group: "Style", label: "Font size" },
+        fontWeight: { type: "number", default: "{token:fontWeights.normal}", tokens: "fontWeights", min: 100, max: 900, step: 100, group: "Style", label: "Weight" },
+        color: { type: "color", default: "{token:colors.fg}", group: "Style", label: "Colour" },
+        lineHeight: { type: "number", default: "{token:lineHeights.moderate}", tokens: "lineHeights", min: 0.5, step: 0.05, group: "Style", label: "Line height" },
+        align: ALIGN,
+        verticalAlign: Object.assign({}, VALIGN, { default: "center" }),
+        italic: { type: "boolean", default: false, group: "Style", label: "Italic" },
+        edgeFade: {
+            type: "number", default: 16, min: 0, max: 200, step: 4, unit: "px", group: "Style", label: "Edge fade",
+            help: "Soft fade at the entry/exit edges (0 = off)."
+        }
+    },
+    events: {
+        click: { label: "On Click" },
+        complete: { label: "On Complete", help: "Fired when Loops > 0 finishes." }
+    },
+    actions: {
+        play: { label: "Play", help: "Resumes scrolling." },
+        pause: { label: "Pause", help: "Pauses scrolling." },
+        reset: { label: "Reset", help: "Restarts from the beginning." }
+    },
+    parts: {
+        root: part("Root", "root"),
+        track: part("Track", "track"),
+        text: part("Message text", "text"),
+        separator: part("Separator", "separator")
+    },
+    view: class extends UIElement {
+        static styles = [BASE_CSS, MARQUEE_CSS];
+        _vpSize = 0;
+        _contentSize = 0;
+        _playing = true;
+        _completed = false;
+        _runKey = 0;
+        _ro = null;
+
+        mounted() {
+            if (typeof ResizeObserver !== "undefined") {
+                this._ro = new ResizeObserver(() => this._measure());
+                this._ro.observe(this);
+                this.onDestroy(() => { if (this._ro) { this._ro.disconnect(); this._ro = null; } });
+            }
+            this._measure();
+        }
+
+        updated(c) {
+            super.updated(c);
+            this._measure();
+        }
+
+        play() { this._playing = true; this._completed = false; this.requestUpdate(); }
+        pause() { this._playing = false; this.requestUpdate(); }
+        reset() { this._runKey = (this._runKey + 1) % 2; this._completed = false; this._playing = true; this.requestUpdate(); }
+
+        _measure() {
+            const root = this.renderRoot && this.renderRoot.querySelector(".mq");
+            const group = this.renderRoot && this.renderRoot.querySelector(".group");
+            if (!root || !group) return;
+            const vertical = this.p.direction === "up" || this.p.direction === "down";
+            const vp = Math.round(vertical ? root.clientHeight : root.clientWidth);
+            const content = Math.round(vertical ? group.scrollHeight : group.scrollWidth);
+            if (vp !== this._vpSize || content !== this._contentSize) {
+                this._vpSize = vp;
+                this._contentSize = content;
+                this.requestUpdate();
+            }
+        }
+
+        _onAnimEnd(e) {
+            if (e && e.target && !e.target.classList.contains("track")) return;
+            if (num(this.p.loops, 0) > 0 && !this._completed) {
+                this._completed = true;
+                this.fire("complete");
+                this.requestUpdate();
+            }
+        }
+
+        render() {
+            const p = this.p;
+            const items = marqueeItems(p.text);
+            const dir = p.direction || "left";
+            const vertical = dir === "up" || dir === "down";
+            const mode = p.mode || "seamless";
+            const speed = Math.max(5, num(p.speed, 60));
+            const gap = Math.max(0, num(p.gap, 48));
+            const delay = Math.max(0, num(p.delay, 0));
+            const loops = Math.max(0, Math.floor(num(p.loops, 0)));
+            const fade = Math.max(0, num(p.edgeFade, 16));
+            const vp = this._vpSize || 0;
+            const content = this._contentSize || 0;
+            const overflows = vp > 0 && content > vp + 1;
+            const canAnimate = items.length > 0 && !this.isEditor && !this._completed && (!p.onlyWhenOverflow || overflows) && content > 0;
+            const paused = !this._playing || p.running === false;
+            const copies = mode === "seamless" && canAnimate
+                ? Math.max(2, Math.min(12, Math.ceil((vp || 320) / Math.max(1, content)) + 1))
+                : 1;
+
+            let fromPx = 0, toPx = 0, dist = Math.max(1, content), animDir = "normal";
+            if (mode === "seamless") {
+                const reverse = dir === "right" || dir === "down";
+                fromPx = reverse ? -content : 0;
+                toPx = reverse ? 0 : -content;
+                dist = Math.max(1, content);
+            } else if (mode === "scroll") {
+                const reverse = dir === "right" || dir === "down";
+                fromPx = reverse ? -content : vp;
+                toPx = reverse ? vp : -content;
+                dist = Math.max(1, vp + content);
+            } else {
+                // bounce: move between 0 and the opposite edge
+                const travel = content > vp ? -(content - vp) : (vp - content);
+                fromPx = 0;
+                toPx = travel;
+                dist = Math.max(1, Math.abs(travel));
+                animDir = (dir === "right" || dir === "down") ? "alternate-reverse" : "alternate";
+            }
+
+            const dur = Math.max(0.2, dist / speed);
+            const animName = (vertical ? "mq-y" : "mq-x") + (this._runKey ? "-b" : "");
+            const iter = loops > 0 ? String(loops) : "infinite";
+            const textStyle = `font-size:${px(p.fontSize, 14)};font-weight:${num(p.fontWeight, 400)};letter-spacing:0.16px;color:${p.color || "inherit"};line-height:${num(p.lineHeight, 1.5)};text-align:${p.align || "left"};font-style:${p.italic ? "italic" : "normal"};`;
+            const sep = p.separator !== undefined && p.separator !== null ? String(p.separator) : "•";
+            const itemGapStyle = vertical
+                ? `gap:${Math.round(gap / 2)}px;padding-bottom:${mode === "seamless" ? gap : 0}px;`
+                : `gap:${Math.round(gap / 2)}px;padding-right:${mode === "seamless" ? gap : 0}px;`;
+
+            const renderGroup = (hidden) => html`
+                <div class="group" style=${itemGapStyle} aria-hidden=${hidden ? "true" : nothing}>
+                    ${items.map((msg, idx) => html`
+                        ${idx > 0 && !vertical && sep ? html`<span class="sep" part="separator" style=${textStyle}>${sep}</span>` : nothing}
+                        <span class="msg" part="text" style=${textStyle}>${msg}</span>
+                    `)}
+                </div>`;
+
+            const cls = [
+                "mq",
+                vertical ? "vertical" : "horizontal",
+                canAnimate ? "anim" : "static",
+                p.pauseOnHover !== false ? "hover-pause" : "",
+                canAnimate && fade > 0 ? (vertical ? "fade-y" : "fade-x") : ""
+            ].filter(Boolean).join(" ");
+
+            const rootStyle = [
+                `--mq-ai:${JUST[p.verticalAlign] || "center"}`,
+                `--mq-jc:${vertical ? (JUST[p.verticalAlign] || "flex-start") : (canAnimate ? "flex-start" : (JUST[p.align] || "flex-start"))}`,
+                `--mq-fade:${fade}px`,
+                `--mq-anim:${animName}`,
+                `--mq-from:${fromPx}px`,
+                `--mq-to:${toPx}px`,
+                `--mq-dur:${dur.toFixed(3)}s`,
+                `--mq-delay:${delay}ms`,
+                `--mq-iter:${iter}`,
+                `--mq-dir:${animDir}`,
+                `--mq-play:${paused ? "paused" : "running"}`
+            ].join(";");
+
+            const groupNodes = [];
+            for (let i = 0; i < copies; i++) groupNodes.push(renderGroup(i > 0));
+
+            return html`<div class=${cls} part="root" style=${rootStyle} @click=${() => { if (!this.isEditor) this.fire("click"); }}>
+                <div class="track" part="track" @animationend=${(e) => this._onAnimEnd(e)}>${groupNodes}</div>
+            </div>`;
+        }
     }
 });
 
@@ -603,7 +879,11 @@ export const timeline = defineUI({
             { title: "Quality check", description: "", time: "—", color: "gray" }
         ], group: "Content", label: "Steps", item: { fields: {
             title: { type: "string", label: "Title", default: "" }, description: { type: "string", label: "Description", default: "" },
-            time: { type: "string", label: "Time", default: "" }, color: { type: "string", label: "Palette (or empty)", default: "" } } } },
+            time: { type: "string", label: "Time", default: "" },
+            // the same palettes every other component offers, from the one helper. It was free text, where "grey"
+            // for "gray" saved cleanly and then did nothing. paletteProp is a combobox with free: true, so a name
+            // already saved -- and an empty one, which means "no palette" here -- is kept.
+            color: Object.assign(paletteProp(""), { label: "Palette (or empty)", group: "Content" }) } } },
         titleField: { type: "string", default: "title", group: "Content", label: "From data: the title field" },
         descriptionField: { type: "string", default: "description", group: "Content", label: "From data: the description field" },
         timeField: { type: "string", default: "time", group: "Content", label: "From data: the time field" },

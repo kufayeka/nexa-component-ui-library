@@ -5,7 +5,7 @@
 import { html, css, nothing } from "../../nexa-sdk/nexa-component-sdk.js";
 import {
     PREFIX, BASE_CSS, UIElement, CSS_GROUP, part,
-    sizeProp, paletteProp, variantProp, disabledProp, icon,
+    sizeProp, paletteProp, variantProp, disabledProp, icon, iconProp,
     VALUE_IO, VALUE_EVENTS, ValueState, defineUI } from "./core.js";
 
 export const CATEGORY_LAYOUT = "UI · Layout";
@@ -40,7 +40,15 @@ function tabSideOf(p) {
     return { vertical: o === "vertical" || o === "vertical-right", reverse: o === "vertical-right" || o === "horizontal-bottom" };
 }
 
-/** The tabs of the props: [{ value, label, icon, disabled }] — a value is a slot's name. */
+/**
+ * The tabs of the props: [{ value, label, icon, disabled }] — a value is a slot's name.
+ *
+ * A strip that ALSO holds content is the **Nav Bar** component, not this one. Tabs used to carry a second kind
+ * of row (`kind: "layout"`) inside this same list, and one list with two meanings forced three rules that
+ * contradicted each other: "Fill the width" turned itself off without saying so, such a row's width was set on
+ * its frame in the Hierarchy rather than on its row, and only one kind of row could be resized. Those rows are
+ * dropped by `migrate` (version 2); one left in the props by hand is read as an ordinary tab's row.
+ */
 function tabsOf(p) {
     const list = Array.isArray(p.tabs) ? p.tabs : [];
 
@@ -49,27 +57,6 @@ function tabsOf(p) {
             t !== null && typeof t === "object"
                 ? t
                 : { label: t };
-
-        // A layout row is a piece of the STRIP rather than a tab: it has a slot of its own, so components can be
-        // dropped into it beside the tabs -- a search box, a status light, a button. It is never chosen, and the
-        // keyboard steps over it. Rows saved before layout rows existed have no `kind` and are tabs, as they were.
-        if (o.kind === "layout") {
-            const value =
-                o.value !== undefined && o.value !== null && String(o.value).trim() !== ""
-                    ? String(o.value).trim()
-                    : "layout-" + (i + 1);
-
-            return {
-                kind: "layout",
-                // How wide it is belongs to its own frame (Width: Fill or a size, as on any frame), not to a field
-                // here: that is what lets its handles be dragged, and keeps one fact in one place.
-                // it names this row's slot, exactly as a tab's value names its panel
-                value,
-                label: o.label !== undefined && o.label !== "" ? String(o.label) : value,
-                icon: "",
-                disabled: true
-            };
-        }
 
         const value =
             o.value !== undefined &&
@@ -81,7 +68,6 @@ function tabsOf(p) {
                     : "tab-" + (i + 1);
 
         return {
-            kind: "tab",
             value,
             label:
                 o.label !== undefined && o.label !== ""
@@ -93,10 +79,6 @@ function tabsOf(p) {
     });
 }
 
-/** Just the tabs: what can be chosen, what the arrow keys walk. A layout row is never one of these. */
-function tabsOnly(p) {
-    return tabsOf(p).filter((t) => t.kind === "tab");
-}
 
 const TABS_CSS = css`
     .tabs {
@@ -165,21 +147,6 @@ const TABS_CSS = css`
 
     .list::-webkit-scrollbar {
         display: none;
-    }
-
-    /* A layout row's slot, drawn in the strip beside the tabs: a frame of the page, so whatever is dropped into it
-       lays itself out as it would anywhere else. Its flex is set per row, because Fill and Fixed differ. */
-    .strip-slot {
-        display: block;
-        min-width: 0;
-        min-height: 0;
-    }
-
-    /* The frame Nexa puts in that slot fills it, so resizing the row resizes the frame and its own
-       scrolling / clipping / auto layout apply to the room it is given. */
-    .strip-slot > ::slotted(*) {
-        width: 100%;
-        height: 100%;
     }
 
     .tabs:not(.vertical) .list {
@@ -514,6 +481,7 @@ const TABS_CSS = css`
         height: calc(100% - 8px);
     }
 
+
     :host([data-variant="pills"]) .tab:hover:not([aria-disabled="true"]):not([aria-selected="true"]) {
         background: var(--bg-muted);
         color: var(--fg);
@@ -580,7 +548,35 @@ export const tabs = defineUI({
 
     help:
         "Tabs: each tab has a panel — a frame of the page. Drop components into a panel on the canvas " +
-        "(click a tab to show its panel). Value = the chosen tab's value (two-way with a binding).",
+        "(click a tab to show its panel). Value = the chosen tab's value (two-way with a binding). " +
+        "A strip that holds components of its own as well as tabs — a navbar or a header — is the Nav Bar component.",
+
+    version: 2,
+
+    /**
+     * v1 -> v2: the list could hold a second kind of row, `kind: "layout"`, which was a frame IN the strip rather
+     * than a tab. One list with two meanings is what made this component hard to reason about, so those rows are
+     * dropped here and a strip that holds content is the Nav Bar component instead.
+     *
+     * Dropping the row also drops its slot, which is the point: a slot that no component asks for would otherwise
+     * stay in the screen's file for ever, holding whatever had been dropped into it, with nothing ever drawing it.
+     * The tabs themselves, their order and the chosen tab are untouched.
+     */
+    migrate(p, from) {
+        if (from < 2 && Array.isArray(p.tabs)) {
+            p.tabs = p.tabs.filter(
+                (t) => !(t !== null && typeof t === "object" && t.kind === "layout")
+            );
+
+            // `kind` meant something only while there were two kinds. Leaving "tab" on every row would keep a dead
+            // word alive in every screen that is saved from now on.
+            p.tabs.forEach((t) => {
+                if (t !== null && typeof t === "object") delete t.kind;
+            });
+        }
+
+        return p;
+    },
 
     properties: {
         // =========================================================================================
@@ -613,25 +609,19 @@ export const tabs = defineUI({
                 "the old one is kept, not shown, until the value comes back.",
 
             item: {
-                fields: {
-                    // What this row is. A row saved before layout rows existed has no kind and is a tab, so the default
-                    // keeps every screen drawing exactly as it did.
-                    kind: {
-                        type: "enum",
-                        label: "Row",
-                        default: "tab",
-                        style: "segmented",
-                        bindable: false,
-                        options: [
-                            { value: "tab", label: "Tab" },
-                            { value: "layout", label: "Layout" }
-                        ],
-                        help:
-                            "A layout row sits IN the strip beside the tabs and has a frame of its own, so you can " +
-                            "drop components into it -- a search box, a status light, a button. Put one between two " +
-                            "tabs to push the rest to the far end."
-                    },
+                // A new row is named as it is added, and keeps that name wherever it is moved to. The name of a row
+                // IS its slot's (its frame's) identity: if it depended on where the row sat, moving a row would
+                // rename its slot, and Nexa would leave the old frame behind as "not used" -- a zombie -- and make a
+                // new, empty one in its place.
+                create: (rows) => {
+                    const taken = {};
+                    (rows || []).forEach((r) => { if (r && r.value) taken[String(r.value)] = true; });
+                    let n = (rows || []).length + 1;
+                    while (taken["tab-" + n]) n += 1;
+                    return { value: "tab-" + n, label: "Tab " + n, icon: "", disabled: false };
+                },
 
+                fields: {
                     value: {
                         type: "string",
                         label: "Value",
@@ -646,21 +636,14 @@ export const tabs = defineUI({
                         default: ""
                     },
 
-                    icon: {
-                        type: "string",
-                        label: "Icon (a Nexa UI icon name)",
-                        default: "",
-                        visibleWhen: (it) => (it || {}).kind !== "layout"
-                    },
+                    // the library's icons, chosen from the list: a name typed by hand that is not one of them
+                    // saves cleanly and then draws nothing, with no way to tell why
+                    icon: iconProp("Icon", "", "Content"),
 
-                    // How wide a layout row is lives on its own frame -- select it in the Hierarchy and set its
-                    // Width there, or drag its side on the canvas. There is deliberately no size field here: two
-                    // fields for one fact is what made "Fill" mean two different things in two places.
                     disabled: {
                         type: "boolean",
                         label: "Disabled",
-                        default: false,
-                        visibleWhen: (it) => (it || {}).kind !== "layout"
+                        default: false
                     }
                 }
             }
@@ -794,19 +777,15 @@ export const tabs = defineUI({
         // Existing style
         // =========================================================================================
 
-            fitted: {
+        fitted: {
             type: "boolean",
             default: false,
 
             group: "Style",
             label: "Fill the width (equal tabs)",
 
-            // A layout row in the strip turns this off (see render). Both make something share the strip's width, so
-            // with both on the answer depended on how wide the strip happened to be -- which is why the canvas and
-            // the deployed page disagreed. Saying it here keeps it from being a silent surprise.
             help:
-                "Every tab takes an equal share of the strip. A Layout row in the list turns this off, because it " +
-                "takes its own share of the same room: the tabs then take the width of their labels."
+                "Every tab takes an equal share of the strip. Off: each tab is as wide as its label."
         },
 
         scrollTabs: {
@@ -850,18 +829,12 @@ export const tabs = defineUI({
     // =============================================================================================
 
     slots: (p) =>
-        // Every row has a slot, and every slot is an ordinary frame: auto layout, scrolling, clipping, fill, what you
-        // drop in it. A tab's frame is its panel; a layout row's sits in the strip beside the tabs. They differ only
-        // in where the component draws them -- and in the layout a row across a strip wants to start from.
+        // One slot per tab: its panel. A panel is an ordinary frame -- auto layout, scrolling, clipping, fill, and
+        // whatever is dropped into it -- and the Tabs decides its size, because it always fills the room left beside
+        // the strip. A strip that holds content of its own is the Nav Bar component.
         tabsOf(p).map((t) => ({
             name: t.value,
-            label: t.kind === "layout" ? t.label + " (in the strip)" : t.label,
-            layout: t.kind === "layout"
-                ? { mode: "horizontal", padding: { t: 4, r: 8, b: 4, l: 8 }, gap: 8 }
-                : undefined,
-            // A tab's panel is sized by the Tabs. A layout row is not: its own width decides how much of the strip it
-            // takes, so it is dragged by its sides on the canvas. Its height always follows the strip.
-            sizable: t.kind === "layout" ? "w" : undefined
+            label: t.label
         })),
 
     // =============================================================================================
@@ -1008,17 +981,7 @@ export const tabs = defineUI({
         }
 
         get list() {
-            return tabsOnly(this.p);
-        }
-
-        /** Every row of the strip in order, layout rows included: only the drawing uses this. */
-        get rows() {
             return tabsOf(this.p);
-        }
-
-        /** Whether the strip holds a layout row. It changes what "Fill the width" is allowed to do (see render). */
-        get hasLayoutRow() {
-            return this.rows.some((t) => t.kind === "layout");
         }
 
         /**
@@ -1240,7 +1203,7 @@ export const tabs = defineUI({
                         tabs
                         ${vertical ? "vertical" : ""}
                         ${reverse ? "reverse" : ""}
-                        ${p.fitted && !this.hasLayoutRow ? "fitted" : ""}
+                        ${p.fitted ? "fitted" : ""}
                         ${p.labelWrap ? "wrap-labels" : ""}
                         ${this._scrolls ? "scrolls" : ""}
                     "
@@ -1264,17 +1227,7 @@ export const tabs = defineUI({
                         @scroll="${() => this._measure()}"
                         @wheel="${(e) => this._wheel(e)}"
                     >
-                        ${this.rows.map((t) => {
-                    if (t.kind === "layout") {
-                        // The frame inside decides how wide it is (Width: Fill, or a size), exactly as a frame does
-                        // anywhere else; the strip only gives it a place in the row. min-width/min-height 0 so the
-                        // frame can scroll inside it instead of pushing the strip wider.
-                        return this.renderSlot(t.value, {
-                            class: "strip-slot",
-                            style: "align-self:stretch;min-width:0;min-height:0;"
-                        });
-                    }
-
+                        ${this.list.map((t) => {
                     const sel =
                         !!cur &&
                         cur.value === t.value;

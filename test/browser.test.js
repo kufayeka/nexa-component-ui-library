@@ -19,7 +19,7 @@ async function ok(label, fn) { if (only && !only.test(label)) return; await fn()
 const P = 'nexa-ui-';
 const ALL = ['button', 'menu', 'input', 'textarea', 'number-input', 'password-input', 'checkbox', 'switch', 'radio-group', 'segmented', 'select', 'combobox', 'slider', 'tags-input', 'pin-input', 'rating',
     'text', 'heading', 'marquee', 'badge', 'tag', 'card', 'avatar', 'stat', 'alert', 'progress', 'spinner', 'skeleton', 'separator', 'empty-state', 'timeline', 'fieldset',
-    'tabs', 'navbar', 'iframe', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
+    'tabs', 'navbar', 'iframe', 'video', 'datetime', 'daterange', 'pagination', 'line-chart', 'state-timeline', 'column-chart', 'pie', 'pareto', 'scatter', 'spc', 'radar', 'gauge', 'bar-gauge', 'area-chart', 'kpi', 'histogram', 'heatmap', 'waterfall', 'sankey', 'data-grid'];
 const TAG = '{sparkplug:Plant::Line1::Mixer::Speed}';
 
 withHarness({
@@ -44,7 +44,7 @@ withHarness({
         await settle();
     };
 
-    await ok('all 54 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
+    await ok('all 55 components register (UI · Form / Display / Layout / Embed / Data / Charts), each mounts and draws', async () => {
         const reg = await js(`${JSON.stringify(ALL)}.map(function (id) { var d = NEXA.getComponent("${P}" + id); return d ? d.category : "MISSING " + id; })`);
         assert.deepStrictEqual(reg.filter((c) => c !== 'UI · Form' && c !== 'UI · Display' && c !== 'UI · Layout' && c !== 'UI · Embed' && c !== 'UI · Data' && c !== 'UI · Charts'), []);
         for (const id of ALL) await mount('all-' + id, id, {}, { width: 320, height: 120 });
@@ -517,6 +517,63 @@ withHarness({
         const sum = w.by.logo.w + w.by.a.w + w.by.b.w + w.by.gap.w + w.by.user.w;
         assert.ok(Math.abs(sum - w.strip) <= 2, 'the cells together are the strip, none pushed out: ' + widths + ' sum=' + sum);
 
+        // ---- v3 structured Size mode (Hug / Fill / Fixed) + Size (px / %) schema, rendering, and v2 -> v3 migration
+        const cellFields = await js(`(function () {
+            var def = NEXA.getComponent('nexa-ui-navbar');
+            var f = def.nexa.props.cells.item.fields;
+            var mig = def.migrateProps({
+                __v: 2,
+                cells: [
+                    { kind: 'tab', value: 't1', width: 'hug' },
+                    { kind: 'layout', value: 'sp', width: 'fill' },
+                    { kind: 'layout', value: 'px', width: 150 },
+                    { kind: 'layout', value: 'pc', width: '25%' }
+                ]
+            });
+            return JSON.stringify({
+                modeType: f.widthMode.type,
+                modeOpts: f.widthMode.options.map(function (o) { return o.value; }),
+                widthType: f.width.type,
+                widthUnits: f.width.units,
+                visHug: !!f.width.visibleWhen({ widthMode: 'hug' }),
+                visFill: !!f.width.visibleWhen({ widthMode: 'fill' }),
+                visFixed: !!f.width.visibleWhen({ widthMode: 'fixed' }),
+                mig: mig.cells.map(function (c) { return [c.value, c.widthMode, c.width]; }),
+                v: mig.__v
+            });
+        })()`);
+        const cf = JSON.parse(cellFields);
+        assert.strictEqual(cf.modeType, 'enum');
+        assert.deepStrictEqual(cf.modeOpts, ['hug', 'fill', 'fixed']);
+        assert.strictEqual(cf.widthType, 'number');
+        assert.deepStrictEqual(cf.widthUnits, ['px', '%']);
+        assert.strictEqual(cf.visHug, false, 'Size hidden when Hug');
+        assert.strictEqual(cf.visFill, false, 'Size hidden when Fill');
+        assert.strictEqual(cf.visFixed, true, 'Size shown when Fixed');
+        assert.strictEqual(cf.v, 3);
+        assert.deepStrictEqual(cf.mig, [['t1', 'hug', 120], ['sp', 'fill', 120], ['px', 'fixed', 150], ['pc', 'fixed', '25%']]);
+
+        // Render with structured widthMode + px / %
+        await mount('nb-v3', 'navbar', {
+            cells: [
+                { kind: 'layout', value: 'p25', label: '25%', widthMode: 'fixed', width: '25%' },
+                { kind: 'tab', value: 't1', label: 'Tab 1', widthMode: 'hug', width: 120 },
+                { kind: 'layout', value: 'sp', label: 'Spacer', widthMode: 'fill', width: 120 },
+                { kind: 'layout', value: 'px100', label: '100px', widthMode: 'fixed', width: 100 }
+            ],
+            defaultValue: 't1'
+        }, { width: 600, height: 180 });
+        await settle();
+        const w3 = JSON.parse(await js(`(function () { var c = ${q('nb-v3', '.cells')};
+            var by = {}; Array.prototype.forEach.call(c.children, function (e) {
+                var k = e.classList.contains('tab') ? e.dataset.value : e.dataset.slot;
+                by[k] = { flex: getComputedStyle(e).flex, w: Math.round(e.getBoundingClientRect().width) }; });
+            return JSON.stringify(by); })()`));
+        assert.ok(Math.abs(w3.p25.w - 150) <= 3, 'fixed 25% of 600px strip is ~150px, got ' + w3.p25.w);
+        assert.strictEqual(w3.px100.w, 100, 'fixed 100px is 100px, got ' + w3.px100.w);
+        assert.ok(/0 0 auto/.test(w3.t1.flex), 'widthMode hug -> 0 0 auto');
+        assert.ok(/1 1 0/.test(w3.sp.flex), 'widthMode fill -> 1 1 0');
+
         // ---- the strip is UNIFORM and GROWS with its tallest cell. Tabs made its strip a percentage of the
         // component, so anything bigger had nowhere to go but a scrollbar; here the strip gives way instead.
         const grew = await js(`(function () { var c = ${q('nb', '.cells')};
@@ -597,7 +654,116 @@ withHarness({
         const made = JSON.parse(await js(`(function () { var it = (NEXA.getComponent('${P}navbar').nexa.props.cells.item || {});
             return JSON.stringify(it.create([{ value: 'tab-1' }, { value: 'tab-2' }])); })()`));
         assert.ok(made.value && ['tab-1', 'tab-2'].indexOf(made.value) === -1, 'a new cell is named as it is added, and not over an existing name: ' + JSON.stringify(made));
-        assert.strictEqual(made.width, 'hug', 'and starts hugging its content');
+        assert.strictEqual(made.widthMode, 'hug', 'and starts hugging its content');
+    });
+
+    await ok('Nav Bar: every Inspector parameter works end-to-end (overflow, accentThickness, labelAlignment, labelWrap, burgerIcon, drawerWidth px/%, drawer cell sizing, size, palette, disabled, visibleWhen)', async () => {
+        // 1. Schema & visibleWhen audit on every conditional parameter
+        const schema = JSON.parse(await js(`(function () {
+            var p = NEXA.getComponent('nexa-ui-navbar').nexa.props;
+            return JSON.stringify({
+                drawerWidthType: p.drawerWidth.type,
+                drawerWidthUnits: p.drawerWidth.units,
+                stripWidthTop: !!p.stripWidth.visibleWhen({ strip: true, side: 'top' }),
+                stripWidthLeft: !!p.stripWidth.visibleWhen({ strip: true, side: 'left' }),
+                stripWidthHiddenNoStrip: !!p.stripWidth.visibleWhen({ strip: false, side: 'left' }),
+                sideNoStrip: !!p.side.visibleWhen({ strip: false }),
+                shadowNoStrip: !!p.stripShadow.visibleWhen({ strip: false }),
+                accentUnderline: !!p.accentThickness.visibleWhen({ strip: true, variant: 'underline' }),
+                accentSidebar: !!p.accentThickness.visibleWhen({ strip: true, variant: 'sidebar' })
+            });
+        })()`));
+        assert.strictEqual(schema.drawerWidthType, 'number', 'drawerWidth uses numeric input');
+        assert.deepStrictEqual(schema.drawerWidthUnits, ['px', '%'], 'drawerWidth supports px and % unit switcher');
+        assert.strictEqual(schema.stripWidthTop, false, 'stripWidth hidden on top strip');
+        assert.strictEqual(schema.stripWidthLeft, true, 'stripWidth shown on left strip');
+        assert.strictEqual(schema.stripWidthHiddenNoStrip, false, 'stripWidth hidden when strip is off');
+        assert.strictEqual(schema.sideNoStrip, false, 'side hidden when strip is off');
+        assert.strictEqual(schema.shadowNoStrip, false, 'stripShadow hidden when strip is off');
+        assert.strictEqual(schema.accentUnderline, true, 'accentThickness shown for underline');
+        assert.strictEqual(schema.accentSidebar, false, 'accentThickness hidden for non-underline variants');
+
+        // 2. overflow: "scroll" vs "nothing"
+        const manyTabs = Array.from({ length: 8 }, (_, i) => ({ kind: 'tab', value: 't' + i, label: 'Long Tab Label ' + i, widthMode: 'hug', width: 120 }));
+        await mount('nb-ov-s', 'navbar', { cells: manyTabs, defaultValue: 't0', overflow: 'scroll' }, { width: 320, height: 140 });
+        await mount('nb-ov-n', 'navbar', { cells: manyTabs, defaultValue: 't0', overflow: 'nothing' }, { width: 320, height: 140 });
+        await settle();
+        const ovS = JSON.parse(await js(`(function(){ var c = ${q('nb-ov-s', '.cells')}; return JSON.stringify({ ox: getComputedStyle(c).overflowX, sw: c.scrollWidth, cw: c.clientWidth }); })()`));
+        const ovN = JSON.parse(await js(`(function(){ var c = ${q('nb-ov-n', '.cells')}; return JSON.stringify({ ox: getComputedStyle(c).overflowX, sw: c.scrollWidth, cw: c.clientWidth }); })()`));
+        assert.strictEqual(ovS.ox, 'auto', 'overflow=scroll sets overflow-x: auto');
+        assert.ok(ovS.sw > ovS.cw + 50, 'overflow=scroll overflows horizontally so user can scroll');
+        assert.strictEqual(ovN.ox, 'hidden', 'overflow=nothing disables scrolling');
+        assert.ok(ovN.sw <= ovN.cw + 4, 'overflow=nothing squeezes tabs to fit without overflowing: ' + JSON.stringify(ovN));
+
+        // 3. accentThickness, labelAlignment (including on sidebar!), labelWrap, icon, size, colorPalette, disabled
+        await mount('nb-style', 'navbar', {
+            cells: [
+                { kind: 'tab', value: 'a', label: 'Very Long Alpha Tab Label', icon: 'star', widthMode: 'fill', width: 120 },
+                { kind: 'tab', value: 'b', label: 'Beta', widthMode: 'fill', width: 120, disabled: true }
+            ],
+            defaultValue: 'a', variant: 'underline', accentThickness: 6, labelAlignment: 'right', labelWrap: true, size: 'lg', colorPalette: 'danger'
+        }, { width: 360, height: 160 });
+        await settle();
+        const st = JSON.parse(await js(`(function(){
+            var host = NexaTest.wc('nb-style');
+            var bar = ${q('nb-style', '.bar')};
+            var ta = ${q('nb-style', '.tab[data-value="a"]')};
+            var tb = ${q('nb-style', '.tab[data-value="b"]')};
+            return JSON.stringify({
+                accentVar: bar.style.getPropertyValue('--accent-size'),
+                justify: getComputedStyle(ta).justifyContent,
+                ws: getComputedStyle(ta).whiteSpace,
+                hasIcon: !!ta.querySelector('svg'),
+                bDisabled: tb.getAttribute('aria-disabled'),
+                sizeAttr: host.getAttribute('data-size'),
+                cpSolid: host.style.getPropertyValue('--cp-solid')
+            });
+        })()`));
+        assert.strictEqual(st.accentVar, '6px', 'accentThickness sets --accent-size');
+        assert.ok(/^(flex-end|flow-end|right)$/.test(st.justify), 'labelAlignment=right aligns tab to end, got ' + st.justify);
+        assert.strictEqual(st.ws, 'normal', 'labelWrap=true sets white-space: normal');
+        assert.strictEqual(st.hasIcon, true, 'tab icon renders svg');
+        assert.strictEqual(st.bDisabled, 'true', 'per-tab disabled sets aria-disabled');
+        assert.strictEqual(st.sizeAttr, 'lg', 'size applies data-size');
+        assert.ok(/danger/.test(st.cpSolid), 'colorPalette applies --cp-solid for danger, got ' + st.cpSolid);
+
+        // labelAlignment works on sidebar variant too (not forced to flex-start)
+        await js('NexaTest.setProps("nb-style", { variant: "sidebar", labelAlignment: "right", disabled: true })');
+        await settle();
+        const sb = JSON.parse(await js(`(function(){
+            var ta = ${q('nb-style', '.tab[data-value="a"]')};
+            return JSON.stringify({ justify: getComputedStyle(ta).justifyContent, dis: ta.getAttribute('aria-disabled') });
+        })()`));
+        assert.ok(/^(flex-end|flow-end|right)$/.test(sb.justify), 'labelAlignment=right works on sidebar variant too, got ' + sb.justify);
+        assert.strictEqual(sb.dis, 'true', 'component-level disabled disables all tabs');
+
+        // 4. Drawer cells sizing (widthMode fill + fixed px) & burgerIcon
+        await mount('nb-drw', 'navbar', {
+            strip: false, drawer: true, drawerSide: 'right', drawerWidth: '50%', burgerIcon: 'dots',
+            menuCells: [
+                { kind: 'tab', value: 'm1', label: 'Menu 1', widthMode: 'fixed', width: 64 },
+                { kind: 'layout', value: 'spacer', label: 'Spacer', widthMode: 'fill', width: 120 },
+                { kind: 'tab', value: 'm2', label: 'Bottom', widthMode: 'hug', width: 120 }
+            ],
+            defaultValue: 'm1'
+        }, { width: 400, height: 320 });
+        await settle();
+        assert.ok(await js(`!!${q('nb-drw', '.burger-right')}`), 'drawerSide=right places burger on right');
+        await js(`${q('nb-drw', '.burger')}.click()`);
+        await settle();
+        const drw = JSON.parse(await js(`(function(){
+            var d = ${q('nb-drw', '.drawer')};
+            var m1 = ${q('nb-drw', '.drawer-tab[data-value="m1"]')};
+            var sp = ${q('nb-drw', '.drawer-slot[data-slot="spacer"]')};
+            return JSON.stringify({
+                dw: Math.round(d.getBoundingClientRect().width),
+                m1h: Math.round(m1.getBoundingClientRect().height),
+                sph: Math.round(sp.getBoundingClientRect().height)
+            });
+        })()`));
+        assert.ok(Math.abs(drw.dw - 200) <= 4, 'drawerWidth=50% of 400px is ~200px, got ' + drw.dw);
+        assert.strictEqual(drw.m1h, 64, 'drawer cell fixed height 64px works, got ' + drw.m1h);
+        assert.ok(drw.sph > 100, 'drawer cell widthMode=fill acts as vertical spacer, got ' + drw.sph);
     });
 
     await ok('Nav Bar: the strip and the drawer are two navigations of their own, each with its own cells; either, or both', async () => {
@@ -3639,6 +3805,42 @@ withHarness({
         assert.strictEqual(insp.hasPerParentPreview, true, 'parent item exposes per-parent Preview open (editor) toggle, inside its Properties section');
         assert.strictEqual(insp.hasPropsSection, true, 'an item with children folds its own fields into a Properties section, so its submenu reads as structure');
         assert.strictEqual(insp.addedChildRow, true, 'clicking + Add child on a parent row adds a nested child directly in the Inspector tree: ' + JSON.stringify(insp.dbg));
+    });
+
+    await ok('Video Player (nexa-ui-video): renders placeholder, <video>, MJPEG <img>, caption, actions (mute/seek/reload), events, and Inspector rows', async () => {
+        await mount('vid-empty', 'video', { caption: 'CAM-01 · Line A' }, { width: 400, height: 225 });
+        const emptyInfo = await js(`({ hasVeil: !!${q('vid-empty', '.veil')}, cap: (${q('vid-empty', '.caption')} || {}).textContent })`);
+        assert.strictEqual(emptyInfo.hasVeil, true, 'shows placeholder when src is empty');
+        assert.ok(/CAM-01/.test(emptyInfo.cap || ''), 'shows caption');
+
+        await mount('vid-mp4', 'video', { src: '/fx/demo.mp4', caption: 'SOP-1', controls: true, muted: true }, { width: 400, height: 225 });
+        const mp4 = await js(`(function(){ var v = ${q('vid-mp4', 'video')}; return { hasVideo: !!v, controls: !!(v && v.controls), muted: !!(v && v.muted) }; })()`);
+        assert.strictEqual(mp4.hasVideo, true, 'mounts <video> for MP4');
+        assert.strictEqual(mp4.controls, true, 'controls enabled');
+        assert.strictEqual(mp4.muted, true, 'muted enabled');
+
+        await js('NexaTest.invoke("vid-mp4", "mute", { muted: false })');
+        await settle();
+        assert.strictEqual(await js(`${q('vid-mp4', 'video')}.muted`), false, 'mute action toggles muted');
+
+        await js(`${q('vid-mp4', 'video')}.dispatchEvent(new Event("play")); ${q('vid-mp4', 'video')}.dispatchEvent(new Event("pause")); ${q('vid-mp4', 'video')}.dispatchEvent(new Event("ended"));`);
+        await settle();
+        const evs = (await item('vid-mp4')).events.map((e) => e[0]);
+        assert.ok(evs.includes('play') && evs.includes('pause') && evs.includes('ended'), 'emits play, pause, ended: ' + JSON.stringify(evs));
+
+        await mount('vid-mjpeg', 'video', { src: 'http://127.0.0.1:9999/stream.mjpg', streamType: 'auto', caption: 'CCTV-2' }, { width: 400, height: 225 });
+        const mj = await js(`({ hasImg: !!${q('vid-mjpeg', 'img.mjpeg')}, hasDot: !!${q('vid-mjpeg', '.live-dot')} })`);
+        assert.strictEqual(mj.hasImg, true, 'auto-detects MJPEG stream and renders <img class="mjpeg">');
+        assert.strictEqual(mj.hasDot, true, 'shows live indicator dot on MJPEG caption');
+
+        const insp = await js(`(async function(){
+            var t = NexaTest.inspector("${P}video", { src: "/fx/demo.mp4" });
+            await new Promise(function(r){ setTimeout(r, 200); });
+            var labels = NexaTest.rows(t.box).map(function(r){ return r.label; });
+            t.destroy();
+            return labels;
+        })()`);
+        assert.ok(insp.includes('Video / Stream URL') && insp.includes('Stream type') && insp.includes('Show controls'), 'inspector exposes Video props: ' + JSON.stringify(insp));
     });
 
     await ok('no JavaScript errors or warnings while drawing them', async () => {

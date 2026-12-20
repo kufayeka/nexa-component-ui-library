@@ -12,11 +12,13 @@
 // Sparkline (a KPI with the value hidden is a sparkline).
 import { html, css, formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, part, defineUI } from "../core.js";
-import { chartCommon, DASHES } from "./core.js";
+import { fieldOf, chartCommon, DASHES } from "./core.js";
 import { M4Decimator, lowerBoundRing } from "./buffer.js";
+import { xlsxBlob } from "./export.js";
 import { exportProps } from "./props.js";
 import { ReadoutElement, STATUSES, readoutFields, itemsProp, stepsProp, opt, numOr } from "./readout.js";
 import { fmtDuration } from "./state.js";
+import { VALUE_KINDS, DURATION_UNITS, DURATION_STYLES, MOMENT_SOURCES, MOMENT_STYLES, formatDuration, formatMoment, momentMs } from "./value-format.js";
 import { drawRow } from "./kpi-row.js";
 import { typicalStep } from "./spacing.js";
 
@@ -27,16 +29,114 @@ const SPARKS = [["", "The chart's default"], ["area", "Area"], ["line", "Line"],
 
 // a tile: the fields every value item has, and its own (a subtitle, a progress bar, its sparkline)
 const shared = readoutFields("tile");
+
+// A tile whose value is a plain number: the only kind that has a prefix, a unit and a notation.
+const isNumber = (t) => !t.valueKind || t.valueKind === "number";
+// A tile whose value is a length of time, a moment in time, or words. Each hides what it cannot use.
+const isDuration = (t) => t.valueKind === "duration";
+const isMoment = (t) => t.valueKind === "date" || t.valueKind === "time" || t.valueKind === "datetime";
+const isText = (t) => t.valueKind === "text";
+// Everything that works out a figure from the history of a tile needs numbers in that history.
+const hasFigures = (t) => !isText(t);
+
 const TILE_FIELDS = Object.assign({}, shared, {
     subtitle: { type: "string", label: "Subtitle", default: "", help: "A line under the value (the line, the period, a note)." },
-    showProgress: { type: "boolean", section: "Context", label: "Progress bar to the target", default: true },
-    spark: { type: "enum", section: "Sparkline", label: "Sparkline", default: "", options: opt(SPARKS) },
-    sparkMin: { type: "number", section: "Sparkline", label: "Scale from (fixed)", default: "", help: "Empty: from the data. A fixed scale (0 – 100 for a %) shows a small change as small." },
-    sparkMax: { type: "number", section: "Sparkline", label: "Scale to (fixed)", default: "" }
+
+    // ---- what the value of this tile means -------------------------------------------------------
+    // The kind decides what the tile does with its value and which of the fields below it shows. It
+    // comes first in the Numbers section because every field under it reads differently once it changes.
+    valueKind: {
+        type: "enum", section: "Numbers", label: "Value kind", default: "number", options: opt(VALUE_KINDS),
+        help: "What the value is. A number is counted, scaled and compared as before; a duration and a moment in time are the same number written as time; text is shown as the words it is given."
+    },
+
+    // a duration: the unit it arrives in (a PLC counts seconds, a timer counts milliseconds) and its shape
+    durationUnit: {
+        type: "enum", section: "Numbers", label: "Value is in", default: "s", options: opt(DURATION_UNITS),
+        visibleWhen: isDuration,
+        help: "The unit the value itself is in. 90 with Seconds is a minute and a half; 90 with Milliseconds is a tenth of a second."
+    },
+    durationStyle: {
+        type: "enum", section: "Numbers", label: "Show as", default: "auto", options: opt(DURATION_STYLES),
+        visibleWhen: isDuration
+    },
+
+    // a moment in time: the form it arrives in and how much of it is shown
+    momentSource: {
+        type: "enum", section: "Numbers", label: "Value is", default: "ms", options: opt(MOMENT_SOURCES),
+        visibleWhen: isMoment,
+        help: "How the moment arrives. Node-RED's Date gives Unix milliseconds; many databases give Unix seconds or ISO text."
+    },
+    momentStyle: {
+        type: "enum", section: "Numbers", label: "Show as", default: "short", options: opt(MOMENT_STYLES),
+        visibleWhen: isMoment
+    },
+    momentPattern: {
+        type: "string", section: "Numbers", label: "Pattern", default: "dd/MM HH:mm",
+        visibleWhen: (t) => isMoment(t) && t.momentStyle === "custom",
+        help: "yyyy MM dd HH mm ss, MMM / MMMM (month), ddd / dddd (weekday), a / A (am, pm). Anything in [square brackets] is written as it stands."
+    },
+    momentZone: {
+        type: "string", section: "Numbers", label: "Time zone", default: "",
+        visibleWhen: isMoment,
+        help: "Empty: the viewer's own time zone. A name such as Asia/Jakarta or UTC shows the same moment everywhere."
+    },
+    showProgress: {
+        type: "boolean", section: "Context", label: "Progress bar to the target", default: true,
+        // A bar to a target reads as "how far along": true of a number and of a duration, meaningless of a
+        // date ("65 % of 2 October") and of words.
+        visibleWhen: (t) => isNumber(t) || isDuration(t)
+    },
+    spark: { type: "enum", section: "Sparkline", label: "Sparkline", default: "", options: opt(SPARKS), visibleWhen: hasFigures },
+    sparkMin: { type: "number", section: "Sparkline", label: "Scale from (fixed)", default: "", help: "Empty: from the data. A fixed scale (0 – 100 for a %) shows a small change as small.", visibleWhen: hasFigures },
+    sparkMax: { type: "number", section: "Sparkline", label: "Scale to (fixed)", default: "", visibleWhen: hasFigures }
 });
-// (the subtitle right after the name)
+
+// The fields a tile inherits that only make sense for some kinds. They are not removed — a tile that has
+// filled one in keeps it, and gets it back the moment its kind changes back — only hidden while the kind
+// cannot use them. Each `visibleWhen` is written on a COPY of the shared field, so readoutFields() itself,
+// and with it the Gauge, the Bar Gauge and the Pie, is untouched.
+const hideFor = {
+    prefix: isNumber,
+    unit: isNumber,
+    notation: isNumber,
+    // Decimals still earns its place on a duration ("1.1 h" with one place).
+    decimals: (t) => isNumber(t) || isDuration(t),
+    // Value texts (0=Off) map numbers to words; a text tile already receives words.
+    valueMap: hasFigures,
+    // The history of a tile is where a figure over a window, and a comparison with it, come from.
+    reduceBy: hasFigures,
+    window: hasFigures,
+    maxPoints: hasFigures,
+    deltaFrom: hasFigures,
+    deltaAgo: (t) => hasFigures(t) && t.deltaFrom === "ago",
+    // A delta as a % of a moment in time means nothing; of a duration or a number it is the usual thing.
+    deltaAs: (t) => hasFigures(t) && !isMoment(t) && t.deltaFrom && t.deltaFrom !== "none",
+    upIsGood: (t) => hasFigures(t) && t.deltaFrom && t.deltaFrom !== "none",
+    target: (t) => isNumber(t) || isDuration(t),
+    setpoint: (t) => isNumber(t) || isDuration(t),
+    normalLow: (t) => isNumber(t) || isDuration(t),
+    normalHigh: (t) => isNumber(t) || isDuration(t)
+};
+Object.keys(hideFor).forEach((key) => {
+    if (!TILE_FIELDS[key]) return;
+    TILE_FIELDS[key] = Object.assign({}, TILE_FIELDS[key], { visibleWhen: hideFor[key] });
+});
+// Order the fields so subtitle follows name, and valueKind comes first in the Numbers section.
+const FIELD_ORDER = [
+    "name", "id", "visible", "subtitle",
+    "live", "reduceBy", "window", "maxPoints", "staleAfter",
+    "valueKind", "prefix", "unit", "notation", "decimals",
+    "durationUnit", "durationStyle",
+    "momentSource", "momentStyle", "momentPattern", "momentZone",
+    "valueMap",
+    "deltaFrom", "deltaAgo", "deltaAs", "upIsGood",
+    "target", "setpoint", "normalLow", "normalHigh", "showProgress",
+    "color",
+    "spark", "sparkMin", "sparkMax"
+];
 const ordered = {};
-["name", "id", "visible", "subtitle"].concat(Object.keys(TILE_FIELDS).filter((k) => ["name", "id", "visible", "subtitle"].indexOf(k) === -1)).forEach((k) => { ordered[k] = TILE_FIELDS[k]; });
+FIELD_ORDER.concat(Object.keys(TILE_FIELDS).filter((k) => FIELD_ORDER.indexOf(k) === -1)).forEach((k) => { if (TILE_FIELDS[k]) ordered[k] = TILE_FIELDS[k]; });
 
 export const kpi = defineUI({
     ...chartCommon,
@@ -156,6 +256,264 @@ export const kpi = defineUI({
         tileList() { return this.itemList(); }
         findTile(ref) { return this.findItem(ref); }
 
+        // ---- KPI value kinds: text, duration, and moment tiles (ReadoutElement stays untouched) ----
+        _isTextual(t, v) {
+            if (!isNumber(t)) return true;
+            return !!(t._map && t._map.has(v));
+        }
+
+        _tileValueText(t, v, st) {
+            if (isText(t)) return st && st.hasText && st.text !== "" ? st.text : "—";
+            if (!Number.isFinite(v)) return "—";
+            if (t._map && t._map.has(v)) return t._map.get(v);
+            if (isDuration(t)) return formatDuration(v, t.durationUnit || "s", t.durationStyle || "auto", t.decimals) || "—";
+            if (isMoment(t)) {
+                const src = t.momentSource === "iso" ? "ms" : (t.momentSource || "ms");
+                return formatMoment(v, { kind: t.valueKind, source: src, style: t.momentStyle || "short", pattern: t.momentPattern, zone: t.momentZone }) || "—";
+            }
+            return this._valueText(v, this._spec(t), t._map);
+        }
+
+        _tileDelta(t, cur, ref) {
+            if (isText(t) || !Number.isFinite(cur) || !Number.isFinite(ref)) return null;
+            if (isMoment(t)) {
+                const d = cur - ref, up = d > 0, flat = d === 0;
+                const text = formatDuration(Math.abs(d), t.momentSource === "s" ? "s" : "ms", "auto");
+                return { text: (flat ? "■ " : up ? "▲ " : "▼ ") + text, up, flat, good: flat ? null : up === (t.upIsGood !== false) };
+            }
+            if (isDuration(t) && t.deltaAs === "value") {
+                const d = cur - ref, up = d > 0, flat = d === 0;
+                const text = formatDuration(Math.abs(d), t.durationUnit || "s", t.durationStyle || "auto", t.decimals);
+                return { text: (flat ? "■ " : up ? "▲ " : "▼ ") + text, up, flat, good: flat ? null : up === (t.upIsGood !== false) };
+            }
+            return this._delta(cur, ref, t.deltaAs !== "value", t.upIsGood, this._spec(t), isDuration(t) ? "" : t.unit);
+        }
+
+        _hasData() {
+            return this.itemList().some((t) => {
+                const st = this._state(t);
+                return !st.demo && (st.buf.count > 0 || !!st.hasText);
+            });
+        }
+
+        prepareData() {
+            super.prepareData();
+            if (this._ctx && this._ctx.mode === "editor") {
+                let dirty = false;
+                for (const t of this.itemList()) {
+                    const st = this._state(t), kind = t.valueKind || "number";
+                    const sig = kind + ":" + (t.durationUnit || "") + ":" + (t.momentSource || "");
+                    if (st.demo && st.demoSig !== sig) { this._demo(st, t); dirty = true; }
+                }
+                if (dirty) { this.scheduleDraw(); this.requestUpdate(); }
+            }
+        }
+
+        _add(t, st, pts) {
+            if (isText(t)) {
+                if (st.demo) { st.buf.clear(); st.text = undefined; st.hasText = false; st.demo = false; }
+                let added = 0;
+                for (const p of pts) {
+                    if (p === null || p === undefined) continue;
+                    const raw = typeof p === "object" ? (p.y !== undefined ? p.y : p.value) : p;
+                    if (raw === null || raw === undefined) continue;
+                    st.text = String(raw);
+                    st.hasText = true;
+                    added++;
+                }
+                if (added && !this.isEditor) {
+                    const now = Date.now();
+                    if (st.stale) { this.emit("resume", { gap: now - st.lastAt }, this._target(t)); st.stale = false; }
+                    st.lastAt = now;
+                }
+                return added;
+            }
+            if (isMoment(t) && t.momentSource === "iso") {
+                const conv = pts.map((p) => {
+                    if (typeof p === "string") return { x: Date.now(), y: momentMs(p, "iso") };
+                    if (p && typeof p === "object") {
+                        const raw = p.y !== undefined ? p.y : p.value;
+                        if (typeof raw === "string") return { x: p.x !== undefined ? p.x : (p.time !== undefined ? p.time : Date.now()), y: momentMs(raw, "iso") };
+                    }
+                    return p;
+                });
+                return super._add(t, st, conv);
+            }
+            return super._add(t, st, pts);
+        }
+
+        setData(o) {
+            o = o || {};
+            const out = { set: [], setpoints: 0, skipped: [] };
+            const data = o.data;
+            const label = this.dataLabel;
+            if (!data || typeof data !== "object" || Array.isArray(data)) {
+                out.skipped.push({ key: "", why: "not an object: " + JSON.stringify(data === undefined ? null : data) });
+                this._warnOnce("shape", label + ": the values are an object { pv1, sp1, … }; the message had " + JSON.stringify(data === undefined ? null : data) + " at the path the node reads.");
+                return out;
+            }
+            const fields = o.fields && typeof o.fields === "object" ? o.fields : {};
+            const setpoints = o.setpoints && typeof o.setpoints === "object" ? o.setpoints : {};
+            const now = Date.now();
+            if (!this._sp) this._sp = new Map();
+            for (const t of this._rawItems()) {
+                const name = t.name || t.id;
+                const typed = fields[t.id] !== undefined;
+                const f = typed ? String(fields[t.id]).trim() : String(name || "");
+                if (f) {
+                    const raw = fieldOf(data, f);
+                    if (raw === undefined) { if (typed) out.skipped.push({ key: name, why: "its field " + f + " is not in the message" }); }
+                    else if (isText(t)) {
+                        if (raw === null) out.skipped.push({ key: name, why: "empty text: null" });
+                        else if (this._add(t, this._state(t), [raw])) out.set.push(name);
+                    } else if (isMoment(t) && t.momentSource === "iso") {
+                        const ms = momentMs(raw, "iso");
+                        if (!Number.isFinite(ms)) out.skipped.push({ key: name, why: "not an ISO date: " + JSON.stringify(raw) });
+                        else if (this._add(t, this._state(t), [{ x: now, y: ms }])) out.set.push(name);
+                    } else {
+                        const v = typeof raw === "number" ? raw : raw === "" || raw === null ? NaN : Number(raw);
+                        if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "not a number: " + JSON.stringify(raw) });
+                        else if (this._add(t, this._state(t), [{ x: now, y: v }])) out.set.push(name);
+                    }
+                }
+                const sf = setpoints[t.id] !== undefined ? String(setpoints[t.id]).trim() : "";
+                if (sf) {
+                    const raw = fieldOf(data, sf);
+                    const v = raw === undefined || raw === "" || raw === null ? NaN : Number(raw);
+                    if (raw === undefined) out.skipped.push({ key: name, why: "its setpoint field " + sf + " is not in the message" });
+                    else if (!Number.isFinite(v)) out.skipped.push({ key: name, why: "setpoint not a number: " + JSON.stringify(raw) });
+                    else { this._sp.set(t._key, v); out.setpoints++; }
+                }
+            }
+            if (out.skipped.length) this._warnOnce("skip:" + out.skipped.map((x) => x.key + x.why.split(":")[0]).join("|"), label + " skipped: " + out.skipped.map((x) => (x.key ? x.key + " - " : "") + x.why).join("; "));
+            this.scheduleDraw();
+            this.requestUpdate();
+            return out;
+        }
+
+        setHistory(params, target) {
+            const t = this.findItem(target);
+            if (!t) return 0;
+            if (isText(t)) {
+                const pts = Array.isArray(params) ? params : params && Array.isArray(params.points) ? params.points : [];
+                const last = pts.length ? pts[pts.length - 1] : null;
+                const n = last !== null ? this._add(t, this._state(t), [last]) : 0;
+                if (n) { this.scheduleDraw(); this.requestUpdate(); }
+                return n;
+            }
+            if (isMoment(t) && t.momentSource === "iso") {
+                const raw = Array.isArray(params) ? params : params && Array.isArray(params.points) ? params.points : [];
+                const conv = raw.map((pt) => (pt && typeof pt === "object" && typeof pt.y === "string" ? Object.assign({}, pt, { y: momentMs(pt.y, "iso") }) : pt));
+                return super.setHistory(conv, target);
+            }
+            return super.setHistory(params, target);
+        }
+
+        clear(params, target) {
+            const t = this.findItem(target);
+            if (t) { const st = this._state(t); st.text = undefined; st.hasText = false; }
+            return super.clear(params, target);
+        }
+
+        clearAll() {
+            for (const st of this._items.values()) { st.text = undefined; st.hasText = false; }
+            return super.clearAll();
+        }
+
+        _demo(st, t) {
+            const kind = t.valueKind || "number";
+            st.demoSig = kind + ":" + (t.durationUnit || "") + ":" + (t.momentSource || "");
+            if (isText(t)) {
+                if (st.hasText && !st.demo) return;
+                st.buf.clear();
+                st.text = "Running";
+                st.hasText = true;
+                st.demo = true;
+                return;
+            }
+            st.text = undefined; st.hasText = false;
+            if (isDuration(t)) {
+                const now = Date.now(), n = 60, i = t._i;
+                const scale = t.durationUnit === "ms" ? 1000 : t.durationUnit === "m" ? 1 / 60 : t.durationUnit === "h" ? 1 / 3600 : 1;
+                st.buf.clear();
+                for (let k = 0; k < n; k++) {
+                    const sec = 3900 + i * 900 + Math.round(300 * Math.sin(k / 9 + i));
+                    st.buf.push(now - (n - k) * 60000, Math.round(sec * scale * 100) / 100);
+                }
+                st.demo = true;
+                return;
+            }
+            if (isMoment(t)) {
+                const now = Date.now(), n = 60, i = t._i;
+                const div = t.momentSource === "s" ? 1000 : 1;
+                st.buf.clear();
+                for (let k = 0; k < n; k++) {
+                    const ts = now - (n - k) * 60000 - i * 300000;
+                    st.buf.push(now - (n - k) * 60000, Math.round(ts / div));
+                }
+                st.demo = true;
+                return;
+            }
+            super._demo(st, t);
+        }
+
+        _checkStale() {
+            super._checkStale();
+            if (this.itemList().some((t) => isMoment(t) && t.momentStyle === "relative" && this._state(t).buf.count > 0)) {
+                this.scheduleDraw();
+            }
+        }
+
+        _click(e) {
+            if (this.isEditor) return;
+            const q = this._itemAt(e);
+            if (!q) return;
+            const st = this._state(q.t);
+            if (isText(q.t)) {
+                this.emit(this.clickEvent, { value: st.hasText ? st.text : null, name: q.t.name || q.t.id }, this._target(q.t));
+                return;
+            }
+            super._click(e);
+        }
+
+        exportData(params) {
+            const o = this._exportOpts(params);
+            if (o.format === "png") return this.exportPNG();
+            const isXlsx = o.format === "xlsx";
+            const head = ["Name", "Value", "Unit", "State", "Shown", "Values kept"];
+            const rows = this.itemList().map((t) => {
+                const st = this._state(t);
+                if (isText(t)) {
+                    return [t.name || t.id, st.hasText && !st.demo ? st.text : "", "", "", "text", st.hasText && !st.demo ? 1 : 0];
+                }
+                const v = this._figure(t, st).v, step = this._stepFor(t, v);
+                let cell = Number.isFinite(v) ? v : "";
+                let unit = t.unit || "";
+                if (isDuration(t)) {
+                    unit = t.durationUnit || "s";
+                } else if (isMoment(t)) {
+                    unit = "";
+                    if (Number.isFinite(v)) {
+                        const ms = t.momentSource === "s" ? v * 1000 : v;
+                        if (isXlsx && (t.valueKind === "date" || t.valueKind === "datetime")) cell = { time: ms };
+                        else if (t.valueKind === "time") cell = this._tileValueText(t, v, st);
+                        else cell = new Date(ms).toISOString();
+                    }
+                }
+                return [t.name || t.id, cell, unit, step ? step.label || step.status : "", (t.reduceBy || "last") + (t.window ? " over " + t.window : ""), st.demo ? 0 : st.buf.count];
+            });
+            let blob;
+            if (isXlsx) blob = xlsxBlob(head, rows, false, { timeCols: [], textCols: [0, 2, 3, 4] });
+            else {
+                const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+                blob = new Blob(["\ufeff" + [head.map(q).join(",")].concat(rows.map((r) => r.map((x) => (typeof x === "number" ? String(x) : q(x))).join(","))).join("\r\n")], { type: "text/csv;charset=utf-8" });
+            }
+            const name = this._getExportFileName(o.format, "all");
+            this._download(blob, name);
+            this._lastExport = { name, blob, rows: rows.length };
+            return rows.length;
+        }
+
         _drawInto(ctx, w, h) {
             // (a PNG is drawn onto its own background)
             this._fresh(ctx, w, h);
@@ -230,13 +588,13 @@ export const kpi = defineUI({
                 ctx.textAlign = center ? "center" : "left";
             }
             // the value (auto-fit, the unit smaller after it)
-            const deltaRef = t.deltaFrom && t.deltaFrom !== "none" ? this._refValue(t, st, v) : NaN;
-            const delta = Number.isFinite(deltaRef) ? this._delta(v, deltaRef, t.deltaAs !== "value", t.upIsGood, this._spec(t), t.unit) : null;
-            const target = numOr(t.target, NaN), progress = Number.isFinite(target) && target !== 0 && t.showProgress !== false && Number.isFinite(v);
+            const deltaRef = !isText(t) && t.deltaFrom && t.deltaFrom !== "none" ? this._refValue(t, st, v) : NaN;
+            const delta = Number.isFinite(deltaRef) ? this._tileDelta(t, v, deltaRef) : null;
+            const target = numOr(t.target, NaN), progress = (isNumber(t) || isDuration(t)) && Number.isFinite(target) && target !== 0 && t.showProgress !== false && Number.isFinite(v);
             const below = (delta || t.subtitle ? 16 : 0) + (progress ? 14 : 0);
             if (p.showValue !== false) {
-                // a value text (0=Off) has no prefix or unit: it is a word, not a number
-                const mapped = t._map && t._map.has(v), vt = this._valueText(v, this._spec(t), t._map), unit = mapped ? "" : (t.unit || ""), pre = mapped ? "" : (t.prefix || "");
+                // a value text (0=Off) or non-number kind (duration / moment / text) has no prefix or unit
+                const textual = this._isTextual(t, v), vt = this._tileValueText(t, v, st), unit = textual ? "" : (t.unit || ""), pre = textual ? "" : (t.prefix || "");
                 const room = Math.max(12, th - (y - ty) - below);
                 const weight = p.valueWeight || "600";
                 let size = numOr(p.valueSize, 0);
@@ -276,7 +634,9 @@ export const kpi = defineUI({
             }
             // the progress to the target
             if (progress) {
-                const r = Math.max(0, v / target), bw = tw, bx = tx, by = y + 2, txt = formatValue(r * 100, { decimals: "0" }, "") + " % of " + formatValue(target, this._spec(t), t.unit || "");
+                const r = Math.max(0, v / target), bw = tw, bx = tx, by = y + 2;
+                const targetLabel = isDuration(t) ? formatDuration(target, t.durationUnit || "s", t.durationStyle || "auto", t.decimals) : formatValue(target, this._spec(t), t.unit || "");
+                const txt = formatValue(r * 100, { decimals: "0" }, "") + " % of " + targetLabel;
                 ctx.font = "500 10px " + font;
                 const lw = ctx.measureText(txt).width + 8;
                 ctx.fillStyle = bgFill ? this.hexToRgba(text, 0.25) : c.grid;

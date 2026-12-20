@@ -18,6 +18,7 @@
 import { formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { reduce, numOr } from "./readout.js";
 import { fmtDuration } from "./state.js";
+import { formatDuration } from "./value-format.js";
 
 /** The smallest value font, in px: below this a number is hard to read on a panel, so the row gives other things up first. */
 export const MIN_VALUE = 10;
@@ -135,6 +136,8 @@ export function drawRow(el, ctx, t, b, env) {
     const ih = Math.max(0, b.h - pad * 2), midY = b.y + b.h / 2;
     const measure = (s, px, w) => { ctx.font = (w || "500") + " " + px + "px " + font; return ctx.measureText(s).width; };
     const spec = el._spec(t), mapped = !!(t._map && t._map.has(v));
+    const textual = el._isTextual ? el._isTextual(t, v) : mapped;
+    const kind = t.valueKind || "number", canTarget = kind === "number" || kind === "duration";
     const tone = env.state || env.own;
     const sparkKind = t.spark || p.spark || "area", hasSpark = sparkKind !== "off" && st.buf.count > 1;
     const sparkAt = hasSpark ? (p.rowSpark || "between") : "none";
@@ -173,8 +176,8 @@ export function drawRow(el, ctx, t, b, env) {
     const stepNow = el._stepFor(t, v);
     const labelText = mark === "label" ? (env.stale ? "" : stepNow && stepNow.label ? stepNow.label : STATUS_WORDS[stepNow ? stepNow.status : "neutral"]) : "";
     if (labelText && Number.isFinite(v)) extras.push({ key: "label", w: chipW(labelText) });
-    const deltaRef = t.deltaFrom && t.deltaFrom !== "none" ? el._refValue(t, st, v) : NaN;
-    const delta = Number.isFinite(deltaRef) ? el._delta(v, deltaRef, t.deltaAs !== "value", t.upIsGood, spec, t.unit) : null;
+    const deltaRef = kind !== "text" && t.deltaFrom && t.deltaFrom !== "none" ? el._refValue(t, st, v) : NaN;
+    const delta = Number.isFinite(deltaRef) ? (el._tileDelta ? el._tileDelta(t, v, deltaRef) : el._delta(v, deltaRef, t.deltaAs !== "value", t.upIsGood, spec, t.unit)) : null;
     if (delta) extras.push({ key: "delta", w: p.deltaStyle === "chip" ? chipW(delta.text) : measure(delta.text, 11, "500") });
     const trend = p.trendArrow ? trendOf(st, t) : null;
     if (trend) extras.push({ key: "trend", w: measure(trend.text, 12, "600") });
@@ -182,16 +185,19 @@ export function drawRow(el, ctx, t, b, env) {
 
     // ---- the value's parts, and the plan -------------------------------------------------------------------------------------
     const showValue = p.showValue !== false;
-    const vt = el._valueText(v, spec, t._map);
-    const compact = !mapped && Number.isFinite(v) && (spec.notation || "standard") === "standard" ? formatValue(v, Object.assign({}, spec, { notation: "compact" }), "") : "";
-    const target = numOr(t.target, NaN), targetText = p.showTarget && Number.isFinite(target) && !mapped ? formatValue(target, spec, "") : "";
+    const vt = el._tileValueText ? el._tileValueText(t, v, st) : el._valueText(v, spec, t._map);
+    const compact = !textual && Number.isFinite(v) && (spec.notation || "standard") === "standard" ? formatValue(v, Object.assign({}, spec, { notation: "compact" }), "") : "";
+    const target = numOr(t.target, NaN);
+    const targetText = p.showTarget && canTarget && Number.isFinite(target) && !mapped
+        ? (kind === "duration" ? formatDuration(target, t.durationUnit || "s", t.durationStyle || "auto", t.decimals) : formatValue(target, spec, ""))
+        : "";
     const fixedSize = numOr(p.valueSize, 0);
     const maxSize = fixedSize > 0 ? fixedSize : Math.max(MIN_VALUE, Math.min(ih * 0.8, 48));
     const name = p.showName !== false && t.name ? String(t.name) : "", nameSize = numOr(p.nameSize, 12);
     const r = planRow({
         // (value first: the divider takes one more gap)
         width: Math.max(0, b.w - pad * 2), measure, start: start + (layout === "valueFirst" ? GAP : 0), name, nameSize,
-        value: showValue ? { pre: mapped ? "" : t.prefix || "", text: vt, unit: mapped ? "" : t.unit || "", compact } : null,
+        value: showValue ? { pre: textual ? "" : t.prefix || "", text: vt, unit: textual ? "" : t.unit || "", compact } : null,
         weight: p.valueWeight || "600", maxSize, target: targetText, extras, sparkBetween: sparkAt === "between"
     });
     plan.row = r;
@@ -291,8 +297,8 @@ export function drawRow(el, ctx, t, b, env) {
     if (r.valueW > 0) {
         const size = r.size, half = Math.round(size * 0.5 * 10) / 10, wgt = p.valueWeight || "600";
         let vx = valueX;
-        const pre = r.text === NO_ROOM || mapped ? "" : t.prefix || "";
-        const unit = r.text === NO_ROOM || mapped ? "" : t.unit || "";
+        const pre = r.text === NO_ROOM || textual ? "" : t.prefix || "";
+        const unit = r.text === NO_ROOM || textual ? "" : t.unit || "";
         if (pre) { ctx.font = "500 " + half + "px " + font; ctx.fillStyle = env.muted; ctx.fillText(pre + " ", vx, midY + size * 0.12); vx += ctx.measureText(pre + " ").width; }
         ctx.font = wgt + " " + size + "px " + font;
         ctx.fillStyle = env.mode === "value" && env.state ? env.state : env.text;
@@ -303,7 +309,7 @@ export function drawRow(el, ctx, t, b, env) {
     }
 
     // the progress to the target (I): a thin bar along the bottom of the row
-    if (t.showProgress !== false && Number.isFinite(target) && target !== 0 && Number.isFinite(v) && ih >= 16) {
+    if (canTarget && t.showProgress !== false && Number.isFinite(target) && target !== 0 && Number.isFinite(v) && ih >= 16) {
         const f = Math.max(0, Math.min(1, v / target)), by = b.y + b.h - 4;
         ctx.fillStyle = c.grid; ctx.fillRect(left, by, right - left, 2);
         ctx.fillStyle = tone; ctx.fillRect(left, by, (right - left) * f, 2);
@@ -332,10 +338,11 @@ function trendOf(st, t) {
     return { text: d > 0 ? "▲" : "▼", good: (d > 0) === (t.upIsGood !== false) };
 }
 
-// min · avg · max over the tile's window, in its number format
+// min · avg · max over the tile's window, in its format
 function statsOf(el, t, st, spec) {
-    if (!st.buf.count) return "";
-    const from = el._figure(t, st).from, f = (how) => formatValue(reduce(st.buf, how, from), spec, "");
+    if (!st.buf.count || t.valueKind === "text") return "";
+    const from = el._figure(t, st).from;
+    const f = (how) => (el._tileValueText ? el._tileValueText(t, reduce(st.buf, how, from), st) : formatValue(reduce(st.buf, how, from), spec, ""));
     return "min " + f("min") + " · avg " + f("avg") + " · max " + f("max");
 }
 

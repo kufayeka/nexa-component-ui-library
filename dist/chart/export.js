@@ -74,6 +74,7 @@ export function xlsxBlob(header, rows, utc, opts) {
             x += `<row r="${n}">` + r.map((v, c) => {
                 const ref = colName(c) + n;
                 if (v === null || v === undefined || v === "") return "";
+                if (v && typeof v === "object" && typeof v.time === "number") return `<c r="${ref}" s="1"><v>${toSerial(v.time)}</v></c>`;
                 if (timeCols.has(c) && typeof v === "number") return `<c r="${ref}" s="1"><v>${toSerial(v)}</v></c>`;
                 if (textCols.has(c) || typeof v !== "number") return str(ref, v, styleOf(f && f[c]));
                 const st = styleOf(f && f[c]);

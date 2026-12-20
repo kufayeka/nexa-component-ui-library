@@ -13,7 +13,7 @@ function load(file) {
     const names = [...src.matchAll(/^export (?:var|let|const|function|class) (\w+)/gm)].map((m) => m[1]);
     return new Function(src.replace(/^export /gm, '') + '\nreturn {' + names.join(',') + '};')();
 }
-const R = load('rows.js'), S = load('stack.js'), C = load('curves.js'), F = load('fit.js'), Q = load('spc-core.js'), A = load('axes.js'), G = load('gaps.js'), B = load('buffer.js'), SP = load('spacing.js');
+const R = load('rows.js'), S = load('stack.js'), C = load('curves.js'), F = load('fit.js'), Q = load('spc-core.js'), A = load('axes.js'), G = load('gaps.js'), B = load('buffer.js'), SP = load('spacing.js'), VF = load('value-format.js');
 
 let passed = 0;
 function ok(label, fn) { fn(); passed++; console.log('✔ ' + label); }
@@ -435,6 +435,41 @@ ok('typicalStep: the median distance between points; a hole (a hidden tab) or a 
     assert.strictEqual(SP.typicalStep([0, 0, 500, 500, 1000]), 500);
     assert.ok(Number.isNaN(SP.typicalStep([5])) && Number.isNaN(SP.typicalStep([])) && Number.isNaN(SP.typicalStep([3, 3, 3])));
     assert.strictEqual(SP.typicalStep(Float64Array.from([0, 10, 20, 1000, 1010]), 0, 3), 10);
+});
+
+ok('value-format: formatDuration across units, styles, decimals, and negative values', () => {
+    assert.strictEqual(VF.formatDuration(NaN, 's', 'auto'), '');
+    assert.strictEqual(VF.formatDuration(350, 'ms', 'auto'), '350 ms');
+    assert.strictEqual(VF.formatDuration(12.5, 's', 'auto'), '12.5 s');
+    assert.strictEqual(VF.formatDuration(725, 's', 'auto'), '12m 05s');
+    assert.strictEqual(VF.formatDuration(3902, 's', 'auto'), '1h 05m');
+    assert.strictEqual(VF.formatDuration(3902, 's', 'hms'), '1:05:02');
+    assert.strictEqual(VF.formatDuration(3902, 's', 'ms_only'), '65:02');
+    assert.strictEqual(VF.formatDuration(51, 'h', 'dh'), '2d 3h');
+    assert.strictEqual(VF.formatDuration(90, 'm', 'dh'), '1h 30m');
+    assert.strictEqual(VF.formatDuration(3960, 's', 'largest', '1'), '1.1 h');
+    assert.strictEqual(VF.formatDuration(3960, 's', 'largest', '2'), '1.10 h');
+    assert.strictEqual(VF.formatDuration(-3900, 's', 'auto'), '-1h 05m');
+});
+
+ok('value-format: momentMs and formatMoment (ms, s, iso, styles, custom pattern, time zone, relative, bad zone fallback)', () => {
+    const ms = Date.UTC(2026, 9, 2, 14, 35, 7); // 2026-10-02T14:35:07Z
+    assert.strictEqual(VF.momentMs(ms, 'ms'), ms);
+    assert.strictEqual(VF.momentMs(ms / 1000, 's'), ms);
+    assert.strictEqual(VF.momentMs('2026-10-02T14:35:07Z', 'iso'), ms);
+    assert.ok(Number.isNaN(VF.momentMs('', 'iso')));
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'date', source: 'ms', style: 'short', zone: 'UTC' }), '02/10');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'date', source: 'ms', style: 'long', zone: 'UTC' }), '2 October 2026');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'time', source: 'ms', style: 'short', zone: 'UTC' }), '14:35');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'time', source: 'ms', style: 'seconds', zone: 'UTC' }), '14:35:07');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'datetime', source: 'ms', style: 'long', zone: 'UTC' }), '2 Oct 2026 14:35');
+    assert.strictEqual(VF.formatMoment(ms / 1000, { kind: 'datetime', source: 's', style: 'custom', pattern: '[Date:] yyyy-MM-dd HH:mm', zone: 'UTC' }), 'Date: 2026-10-02 14:35');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'time', source: 'ms', style: 'short', zone: 'Asia/Jakarta' }), '21:35');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'datetime', source: 'ms', style: 'relative', now: ms + 300000 }), '5 minutes ago');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'datetime', source: 'ms', style: 'relative', now: ms - 7200000 }), 'in 2 hours');
+    assert.strictEqual(VF.formatMoment(ms, { kind: 'datetime', source: 'ms', style: 'relative', now: ms + 10000 }), 'just now');
+    // An invalid/incomplete zone name must fall back to local time instead of throwing
+    assert.ok(VF.formatMoment(ms, { kind: 'time', source: 'ms', style: 'short', zone: 'Not/A_Zone' }).length === 5);
 });
 
 console.log(`\n${passed} passed\nALL OK`);

@@ -22,6 +22,7 @@ import { html, formatValue } from "../../../nexa-sdk/nexa-component-sdk.js";
 import { PREFIX, part, defineUI } from "../core.js";
 import { fieldOf, chartCommon, opt, numOr } from "./core.js";
 import { timeOf, parts, pad2, clock } from "./time.js";
+import { formatDuration } from "./value-format.js";
 import { xlsxBlob } from "./export.js";
 import { TimeChartElement } from "./time-chart.js";
 import { timeProps, refreshProps, zoomProps, rangeBarProps, annotationProps, exportProps, timeEvents, timeActions } from "./props.js";
@@ -64,12 +65,7 @@ function rowDefaults() {
 /** 350 ms · 12.5 s · 12m 05s · 6h 12m · 2d 3h */
 export function fmtDuration(ms) {
     if (!Number.isFinite(ms)) return "";
-    const a = Math.max(0, ms);
-    if (a < 1000) return Math.round(a) + " ms";
-    if (a < 60000) return (Math.round(a / 100) / 10) + " s";
-    if (a < 3600000) return Math.floor(a / 60000) + "m " + pad2(Math.floor((a % 60000) / 1000)) + "s";
-    if (a < 86400000) return Math.floor(a / 3600000) + "h " + pad2(Math.floor((a % 3600000) / 60000)) + "m";
-    return Math.floor(a / 86400000) + "d " + Math.floor((a % 86400000) / 3600000) + "h";
+    return formatDuration(Math.max(0, ms), "ms", "auto");
 }
 
 const STATS = [["statsPercent", "%"], ["statsDuration", "Time"], ["statsCount", "Count"], ["statsFirst", "First"], ["statsLast", "Last"], ["statsCurrent", "Now"]];

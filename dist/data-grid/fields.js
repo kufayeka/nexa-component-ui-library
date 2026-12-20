@@ -57,7 +57,9 @@ export const BORDER_SCHEMA = {
     sides: { type: "enum", label: "Lines", default: "all", options: ["all", "outer", "inner", "top", "bottom", "left", "right", "inner-h", "inner-v"], style: "select" },
     style: { type: "enum", label: "Style", default: "solid", options: ["solid", "dashed", "dotted", "double", "none"], style: "select" },
     width: { type: "number", label: "Width", default: 1, min: 1, max: 6, unit: "px" },
-    color: { type: "string", label: "Colour", default: "", help: "bd, bd-strong, fg, primary, error, or any CSS colour. Empty: the strong line colour." }
+    // a colour field, not a text box: it has a picker for a CSS colour AND a text box beside it, so a token name
+    // (bd, primary) can still be typed. A plain text box made the person read the help to know what was allowed.
+    color: { type: "color", label: "Colour", default: "", help: "bd, bd-strong, fg, primary, error, or any CSS colour. Empty: the strong line colour." }
 };
 
 /** A lock rule. */
